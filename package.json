@@ -19,7 +19,7 @@
     "start": "MAP_PLATFORM_STAGE=v1 webpack serve --config ./docs/webpack.config.js",
     "build": "pnpm run build:version && pnpm run build:embed",
     "build:version": "node ./scripts/build-version.mjs",
-    "build:embed": "MAP_PLATFORM_STAGE=v1 webpack --mode production && cp ./dist/embed.js ./dist/embed && cp -r ./dist/* ./docs/ && rm -rf ./docs/*.d.ts ./docs/lib/",
+    "build:embed": "MAP_PLATFORM_STAGE=v1 webpack --mode production && cp ./dist/embed.js ./dist/embed && cp -r ./dist/* ./docs/ && rm -rf ./docs/*.d.ts ./docs/lib/ ./docs/plugins/address/",
     "analyze": "ANALYZE=true MAP_PLATFORM_STAGE=v1 webpack --mode production",
     "format": "prettier \"./src/**/*.ts\" --write",
     "lint": "eslint .",
@@ -40,6 +40,7 @@
   "devDependencies": {
     "@eslint/eslintrc": "^3.3.1",
     "@eslint/js": "^10.0.1",
+    "@geolonia/normalize-japanese-addresses": "^3.2.0",
     "@types/geojson": "^7946.0.16",
     "@types/node": "^26.6.6",
     "@typescript-eslint/eslint-plugin": "^8.46.4",

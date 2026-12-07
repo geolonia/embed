@@ -234,6 +234,11 @@ jobs:
           role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE }}
 
       - name: Deploy to S3
+        env:
+          CDN_BUCKET: ${{ secrets.CDN_BUCKET }}
+          DISTRIBUTION_ID: ${{ secrets.AWS_CLOUDFRONT_DISTRIBUTION_ID }}
+          MAJOR_VERSION: ${{ steps.version.outputs.major_version }}
+          VERSION: ${{ steps.version.outputs.version }}
         run: |
           # Note: The default max-age is set at 3600 seconds or 1 hour. After 1 hour,
           # the client will mark the resource as stale, and require a refresh.
@@ -256,4 +261,11 @@ jobs:
           aws s3 cp ./dist/embed s3://${{ secrets.CDN_BUCKET }}/embed/v${{ steps.version.outputs.version }}/embed --cache-control "public,max-age=3600" --content-type "application/javascript; charset=UTF-8"
           aws s3 cp ./dist/embed.js.LICENSE.txt s3://${{ secrets.CDN_BUCKET }}/embed/v${{ steps.version.outputs.version }}/embed.js.LICENSE.txt --cache-control "public,max-age=3600" --content-type "text/plain; charset=UTF-8"
 
-          aws cloudfront create-invalidation --distribution-id "${{ secrets.AWS_CLOUDFRONT_DISTRIBUTION_ID }}" --paths "/embed/v${{ steps.version.outputs.major_version }}/embed" "/embed/v${{ steps.version.outputs.version }}/embed"
+          # Deploy plugins. They are separate files that load after the embed entrypoint,
+          # so a page that does not load one gets no extra bytes.
+          aws s3 cp ./dist/plugins/address.js s3://${CDN_BUCKET}/embed/v${MAJOR_VERSION}/plugins/address.js --cache-control "public,max-age=3600" --content-type "application/javascript; charset=UTF-8"
+          aws s3 cp ./dist/plugins/address.js.LICENSE.txt s3://${CDN_BUCKET}/embed/v${MAJOR_VERSION}/plugins/address.js.LICENSE.txt --cache-control "public,max-age=3600" --content-type "text/plain; charset=UTF-8"
+          aws s3 cp ./dist/plugins/address.js s3://${CDN_BUCKET}/embed/v${VERSION}/plugins/address.js --cache-control "public,max-age=3600" --content-type "application/javascript; charset=UTF-8"
+          aws s3 cp ./dist/plugins/address.js.LICENSE.txt s3://${CDN_BUCKET}/embed/v${VERSION}/plugins/address.js.LICENSE.txt --cache-control "public,max-age=3600" --content-type "text/plain; charset=UTF-8"
+
+          aws cloudfront create-invalidation --distribution-id "${DISTRIBUTION_ID}" --paths "/embed/v${MAJOR_VERSION}/embed" "/embed/v${VERSION}/embed" "/embed/v${MAJOR_VERSION}/plugins/address.js" "/embed/v${VERSION}/plugins/address.js"

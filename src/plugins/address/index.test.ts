@@ -1,0 +1,296 @@
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+import type { GeoloniaMap } from '@geolonia/maps-core';
+import type { EmbedAttributes } from '../../types';
+import type { geocode as Geocode } from './geocode';
+
+const markers: FakeMarker[] = [];
+class FakeMarker {
+  options: Record<string, unknown>;
+  lngLat?: [number, number];
+  popup?: FakePopup;
+  toggled = false;
+  el = document.createElement('div');
+  constructor(options: Record<string, unknown>) {
+    this.options = options;
+    markers.push(this);
+  }
+  setLngLat(c: [number, number]) {
+    this.lngLat = c;
+    return this;
+  }
+  addTo() {
+    return this;
+  }
+  setPopup(p: FakePopup) {
+    this.popup = p;
+    return this;
+  }
+  togglePopup() {
+    this.toggled = true;
+  }
+  getElement() {
+    return this.el;
+  }
+}
+class FakePopup {
+  html = '';
+  constructor(public options: Record<string, unknown>) {}
+  setHTML(html: string) {
+    this.html = html;
+    return this;
+  }
+}
+
+const registerPlugin = vi.fn();
+Object.assign(window, {
+  geolonia: { registerPlugin, Marker: FakeMarker, Popup: FakePopup },
+});
+const { placeByAddress, addressPlugin } = await import('./index');
+// beforeEach の restoreAllMocks で消える前に、読み込み時の呼び出しを控える。
+const registeredAtLoad = registerPlugin.mock.calls.map(([plugin]) => plugin);
+
+const makeMap = () => {
+  const canvasContainer = document.createElement('div');
+  let onRemove: (() => void) | undefined;
+  const map = {
+    jumpTo: vi.fn(),
+    getCanvasContainer: () => canvasContainer,
+    once: vi.fn((_: string, cb: () => void) => {
+      onRemove = cb;
+    }),
+  };
+  return {
+    map: map as unknown as GeoloniaMap,
+    jumpTo: map.jumpTo,
+    canvasContainer,
+    remove: () => onRemove?.(),
+  };
+};
+
+const makeTarget = (dataset: Record<string, string>) => {
+  const el = document.createElement('div');
+  Object.assign(el.dataset, dataset);
+  return el;
+};
+
+const atts = (extra: Record<string, string> = {}) =>
+  ({
+    marker: 'on',
+    markerColor: '#E4402F',
+    ...extra,
+  }) as unknown as EmbedAttributes;
+
+const found = (level = 3): typeof Geocode =>
+  vi.fn().mockResolvedValue({ center: [139.77, 35.71], level });
+
+beforeEach(() => {
+  markers.length = 0;
+  vi.restoreAllMocks();
+});
+
+describe('placeByAddress', () => {
+  it('住所の位置へ level に合うズームで動き、マーカーを立てる', async () => {
+    const { map, jumpTo } = makeMap();
+    const target = makeTarget({ address: '東京都台東区上野公園' });
+    await placeByAddress(map, target, atts(), found(3));
+    expect(jumpTo).toHaveBeenCalledWith({ center: [139.77, 35.71], zoom: 15 });
+    expect(markers).toHaveLength(1);
+    expect(markers[0].lngLat).toEqual([139.77, 35.71]);
+    expect(markers[0].options).toEqual({ color: '#E4402F' });
+    expect(
+      markers[0].getElement().classList.contains('geolonia-clickable-marker'),
+    ).toBe(true);
+    expect(target.dataset.addressStatus).toBe('ok');
+  });
+
+  it('data-zoom があればそれを優先する', async () => {
+    const { map, jumpTo } = makeMap();
+    await placeByAddress(
+      map,
+      makeTarget({ address: 'x', zoom: '10.5' }),
+      atts(),
+      found(3),
+    );
+    expect(jumpTo).toHaveBeenCalledWith({
+      center: [139.77, 35.71],
+      zoom: 10.5,
+    });
+  });
+
+  it('data-zoom が数値でなければ level のズームにする', async () => {
+    const { map, jumpTo } = makeMap();
+    await placeByAddress(
+      map,
+      makeTarget({ address: 'x', zoom: 'abc' }),
+      atts(),
+      found(2),
+    );
+    expect(jumpTo).toHaveBeenCalledWith({ center: [139.77, 35.71], zoom: 12 });
+  });
+
+  it('data-lat と data-lng の両方があれば何もしない', async () => {
+    const { map, jumpTo } = makeMap();
+    const resolve = found();
+    const target = makeTarget({ address: 'x', lat: '35', lng: '139' });
+    await placeByAddress(map, target, atts(), resolve);
+    expect(resolve).not.toHaveBeenCalled();
+    expect(jumpTo).not.toHaveBeenCalled();
+    expect(target.dataset.addressStatus).toBeUndefined();
+  });
+
+  it('data-lat だけなら住所を使う', async () => {
+    const { map, jumpTo } = makeMap();
+    await placeByAddress(
+      map,
+      makeTarget({ address: 'x', lat: '35' }),
+      atts(),
+      found(),
+    );
+    expect(jumpTo).toHaveBeenCalled();
+  });
+
+  it('data-address が空なら何もしない', async () => {
+    const { map, jumpTo } = makeMap();
+    const resolve = found();
+    await placeByAddress(map, makeTarget({ address: '  ' }), atts(), resolve);
+    expect(resolve).not.toHaveBeenCalled();
+    expect(jumpTo).not.toHaveBeenCalled();
+  });
+
+  it('data-marker が on 以外ならマーカーを立てないが、動きはする', async () => {
+    const { map, jumpTo } = makeMap();
+    await placeByAddress(
+      map,
+      makeTarget({ address: 'x' }),
+      atts({ marker: 'off' }),
+      found(),
+    );
+    expect(jumpTo).toHaveBeenCalled();
+    expect(markers).toHaveLength(0);
+  });
+
+  it('ポップアップの内容があれば付け、data-open-popup=on で開く', async () => {
+    const { map } = makeMap();
+    const target = makeTarget({
+      address: 'x',
+      popupContent: '<b>上野公園</b>',
+    });
+    await placeByAddress(map, target, atts({ openPopup: 'on' }), found());
+    expect(markers[0].popup?.html).toBe('<b>上野公園</b>');
+    expect(markers[0].popup?.options).toEqual({ offset: [0, -25] });
+    expect(markers[0].toggled).toBe(true);
+  });
+
+  it('ポップアップの内容が無ければ、data-open-popup=on でもポップアップは作らない', async () => {
+    const { map } = makeMap();
+    await placeByAddress(
+      map,
+      makeTarget({ address: 'x' }),
+      atts({ openPopup: 'on' }),
+      found(),
+    );
+    expect(markers[0].popup).toBeUndefined();
+    expect(markers[0].toggled).toBe(false);
+  });
+
+  it('data-custom-marker の要素をマーカーにして、オフセットを渡す', async () => {
+    const { map } = makeMap();
+    const custom = document.createElement('div');
+    custom.id = 'pin';
+    custom.style.display = 'none';
+    document.body.append(custom);
+    await placeByAddress(
+      map,
+      makeTarget({ address: 'x' }),
+      atts({ customMarker: '#pin', customMarkerOffset: '3, -4' }),
+      found(),
+    );
+    expect(markers[0].options).toEqual({ element: custom, offset: [3, -4] });
+    expect(custom.style.display).toBe('block');
+    custom.remove();
+  });
+
+  it('data-custom-marker の要素が無い、または不正なセレクタなら既定のマーカー', async () => {
+    const { map } = makeMap();
+    for (const customMarker of ['#nothing', '[[']) {
+      await placeByAddress(
+        map,
+        makeTarget({ address: 'x' }),
+        atts({ customMarker }),
+        found(),
+      );
+    }
+    expect(markers.map((m) => m.options)).toEqual([
+      { color: '#E4402F' },
+      { color: '#E4402F' },
+    ]);
+  });
+
+  it('見つからないときは地図もマーカーもそのままで、status は not-found', async () => {
+    const { map, jumpTo } = makeMap();
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const resolve: typeof Geocode = vi
+      .fn()
+      .mockRejectedValue(
+        Object.assign(new Error('no result for "x".'), {
+          code: 'ZERO_RESULTS',
+        }),
+      );
+    const target = makeTarget({ address: 'x' });
+    await placeByAddress(map, target, atts(), resolve);
+    expect(jumpTo).not.toHaveBeenCalled();
+    expect(markers).toHaveLength(0);
+    expect(target.dataset.addressStatus).toBe('not-found');
+    expect(error).toHaveBeenCalledWith(
+      '[Geolonia] data-address: no result for "x".',
+    );
+  });
+
+  it('住所データを取れないときは status が error', async () => {
+    const { map } = makeMap();
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const resolve: typeof Geocode = vi
+      .fn()
+      .mockRejectedValue(new Error('down'));
+    const target = makeTarget({ address: 'x' });
+    await placeByAddress(map, target, atts(), resolve);
+    expect(target.dataset.addressStatus).toBe('error');
+  });
+
+  it('解決中は地図の絵を隠し、成功しても失敗しても戻す', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    for (const resolve of [
+      found(),
+      vi.fn().mockRejectedValue(new Error('down')) as typeof Geocode,
+    ]) {
+      const { map, canvasContainer } = makeMap();
+      let during = '';
+      const slow: typeof Geocode = async (a) => {
+        during = canvasContainer.style.visibility;
+        return resolve(a);
+      };
+      await placeByAddress(map, makeTarget({ address: 'x' }), atts(), slow);
+      expect(during).toBe('hidden');
+      expect(canvasContainer.style.visibility).toBe('');
+    }
+  });
+
+  it('解決中に地図が remove されたら、地図を操作しない', async () => {
+    const { map, jumpTo, remove } = makeMap();
+    const target = makeTarget({ address: 'x' });
+    const resolve: typeof Geocode = async () => {
+      remove();
+      return { center: [139.77, 35.71], level: 3 };
+    };
+    await placeByAddress(map, target, atts(), resolve);
+    expect(jumpTo).not.toHaveBeenCalled();
+    expect(markers).toHaveLength(0);
+    expect(target.dataset.addressStatus).toBeUndefined();
+  });
+});
+
+describe('登録', () => {
+  it('読み込むと registerPlugin に addressPlugin を渡す', () => {
+    expect(registeredAtLoad).toEqual([addressPlugin]);
+  });
+});
