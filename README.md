@@ -217,7 +217,7 @@ The plugin reads the address with [`@geolonia/normalize-japanese-addresses`](htt
 How it behaves:
 
 - **View**: the map jumps to the address without animation, at a zoom that fits how precisely the address was read: prefecture 9, city 12, town or block 15, street address 18. `data-zoom` wins when it is set to a number. Bearing and pitch are kept.
-- **First paint**: the map picture is hidden while the address is being looked up, so the default view never flashes. It is shown again on success and on failure.
+- **First paint**: the map picture is hidden while the address is being looked up, so, with the usual load order, the default view does not flash. If the plugin is loaded late (for example with `async`), the default view may be drawn for a moment before it is hidden. It is shown again on success and on failure.
 - **Marker and popup**: the same as with `data-lat` / `data-lng`. `data-marker`, `data-marker-color`, `data-custom-marker`, `data-custom-marker-offset`, `data-open-popup`, and the HTML inside the container (the popup body) all work.
 - **Both `data-lat`/`data-lng` and `data-address`**: when both `data-lat` and `data-lng` are set, the coordinates win and `data-address` is ignored. If only one of them is set, the address is used.
 - **Failure**: when the address is not found or the address data does not answer within 10 seconds, the map stays at its default view with no marker, and `[Geolonia] data-address: ...` is logged with `console.error`. The result is also written to the container as `data-address-status`: `ok`, `not-found` or `error`.
