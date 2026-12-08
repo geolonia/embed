@@ -81,6 +81,12 @@ const addMarker = (
 };
 
 /** 位置の細かさに合わせたズームで、アニメーションなしで動かす。`data-zoom` があれば優先する。 */
+/** data-address を空にしたときに戻す範囲。北方領土から与那国島まで（遠い離島は含めない）。 */
+const JAPAN_BOUNDS: Bounds = [
+  [122.9, 24.0],
+  [149.0, 45.6],
+];
+
 const moveTo = (
   map: GeoloniaMap,
   target: HTMLElement,
@@ -144,6 +150,8 @@ export const placeByAddress = async (
     placement.marker?.remove();
     placement.marker = undefined;
     void drawArea(map);
+    // 住所で一度動かした地図だけ戻す。最初から空なら、data-lat などで決めた位置のままにする。
+    if (placement.shown) map.fitBounds(JAPAN_BOUNDS, { padding: 24 });
     delete target.dataset.addressStatus;
     delete target.dataset.addressLevel;
     return;

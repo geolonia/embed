@@ -9,6 +9,7 @@ class FakeMarker {
   lngLat?: [number, number];
   popup?: FakePopup;
   toggled = false;
+  removed = false;
   el = document.createElement('div');
   constructor(options: Record<string, unknown>) {
     this.options = options;
@@ -30,6 +31,9 @@ class FakeMarker {
   }
   getElement() {
     return this.el;
+  }
+  remove() {
+    this.removed = true;
   }
 }
 class FakePopup {
@@ -68,6 +72,7 @@ const makeMap = () => {
   return {
     map: map as unknown as GeoloniaMap,
     jumpTo: map.jumpTo,
+    fitBounds: map.fitBounds,
     canvasContainer,
     remove: () => onRemove?.(),
   };
@@ -163,6 +168,22 @@ describe('placeByAddress', () => {
     await placeByAddress(map, makeTarget({ address: '  ' }), atts(), resolve);
     expect(resolve).not.toHaveBeenCalled();
     expect(jumpTo).not.toHaveBeenCalled();
+  });
+
+  it('一度動いた地図は、data-address を空にすると日本全体に戻し、マーカーを外す', async () => {
+    const { map, fitBounds } = makeMap();
+    const target = makeTarget({ address: '東京都台東区上野公園' });
+    await placeByAddress(map, target, atts(), found(3));
+    expect(markers[0].removed).toBe(false);
+    target.dataset.address = '';
+    await placeByAddress(map, target, atts(), found(3));
+    expect(fitBounds).toHaveBeenCalledTimes(1);
+    expect(fitBounds.mock.calls[0][0]).toEqual([
+      [122.9, 24.0],
+      [149.0, 45.6],
+    ]);
+    expect(markers[0].removed).toBe(true);
+    expect(target.dataset.addressLevel).toBeUndefined();
   });
 
   it('data-marker が on 以外ならマーカーを立てないが、動きはする', async () => {
