@@ -73,6 +73,7 @@ const makeMap = () => {
     map: map as unknown as GeoloniaMap,
     jumpTo: map.jumpTo,
     fitBounds: map.fitBounds,
+    addSource: map.addSource,
     canvasContainer,
     remove: () => onRemove?.(),
   };
@@ -184,6 +185,107 @@ describe('placeByAddress', () => {
     ]);
     expect(markers[0].removed).toBe(true);
     expect(target.dataset.addressLevel).toBeUndefined();
+  });
+
+  it('町字まで分かったら、代表点を含む町丁・字の区域を塗ってそこに合わせ、マーカーを立てる', async () => {
+    const square = (x: number, y: number, s: number) => ({
+      type: 'Polygon',
+      coordinates: [
+        [
+          [x, y],
+          [x + s, y],
+          [x + s, y + s],
+          [x, y + s],
+          [x, y],
+        ],
+      ],
+    });
+    const city = {
+      type: 'FeatureCollection',
+      features: [
+        {
+          type: 'Feature',
+          properties: { name: '台東区' },
+          geometry: square(139.7, 35.6, 0.2),
+        },
+      ],
+    };
+    const ueno = {
+      type: 'Feature',
+      properties: { KEY_CODE: '131060230', S_NAME: '上野公園', HCODE: '8101' },
+      geometry: square(139.76, 35.7, 0.02),
+    };
+    const towns = {
+      type: 'FeatureCollection',
+      features: [
+        {
+          type: 'Feature',
+          properties: { KEY_CODE: '131060290', S_NAME: '谷中', HCODE: '8101' },
+          geometry: square(139.74, 35.7, 0.02),
+        },
+        ueno,
+      ],
+    };
+    vi.spyOn(globalThis, 'fetch').mockImplementation((url) =>
+      Promise.resolve(
+        new Response(
+          JSON.stringify(
+            String(url).includes('e-stat-boundary-2020') ? towns : city,
+          ),
+        ),
+      ),
+    );
+    const { map, fitBounds, addSource } = makeMap();
+    const resolve = vi.fn().mockResolvedValue({
+      center: [139.77, 35.71],
+      level: 3,
+      matchedLevel: 3,
+      prefCode: '13',
+      adminCode: '13106',
+    });
+    await placeByAddress(
+      map,
+      makeTarget({ address: '東京都台東区上野公園' }),
+      atts(),
+      resolve,
+    );
+    await Promise.resolve();
+    const round = (n: number) => Math.round(n * 1e6) / 1e6;
+    expect(
+      (fitBounds.mock.calls[0][0] as number[][]).map((p) => p.map(round)),
+    ).toEqual([
+      [139.76, 35.7],
+      [139.78, 35.72],
+    ]);
+    expect(addSource.mock.calls[0][1]).toEqual({
+      type: 'geojson',
+      data: { type: 'FeatureCollection', features: [ueno] },
+    });
+    expect(markers).toHaveLength(1);
+  });
+
+  it('町字が分かっても位置が市区町村の代表点なら、町丁・字の区域を探さない', async () => {
+    const fetch = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValue(
+        new Response('{"type":"FeatureCollection","features":[]}'),
+      );
+    const { map } = makeMap();
+    const resolve = vi.fn().mockResolvedValue({
+      center: [139.97, 39.2],
+      level: 2,
+      matchedLevel: 3,
+      prefCode: '05',
+      adminCode: '05214',
+    });
+    await placeByAddress(
+      map,
+      makeTarget({ address: '秋田県にかほ市横岡' }),
+      atts(),
+      resolve,
+    );
+    const urls = fetch.mock.calls.map(([u]) => String(u));
+    expect(urls.some((u) => u.includes('e-stat-boundary-2020'))).toBe(false);
   });
 
   it('data-marker が on 以外ならマーカーを立てないが、動きはする', async () => {

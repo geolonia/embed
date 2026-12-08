@@ -10,6 +10,9 @@ const addressPluginConfig = configs.find((c) => c.name === 'plugin-address')
 // 置き場所は JAPANESE_ADMINS_DIR で変えられる。無ければ配信しない。
 const adminsDir = process.env.JAPANESE_ADMINS_DIR ||
   path.resolve(__dirname, '../../japanese-admins/docs')
+// 同じく、手元の e-stat-boundary-2020 の docs/ を /e-stat-boundary-2020 で配信する（E_STAT_BOUNDARY_DIR で変えられる）
+const eStatDir = process.env.E_STAT_BOUNDARY_DIR ||
+  path.resolve(__dirname, '../../e-stat-boundary-2020/docs')
 
 const dev = {
   mode: 'development',
@@ -31,6 +34,9 @@ module.exports = [
         { directory: __dirname },
         ...(fs.existsSync(adminsDir)
           ? [{ directory: adminsDir, publicPath: '/japanese-admins', watch: false }]
+          : []),
+        ...(fs.existsSync(eStatDir)
+          ? [{ directory: eStatDir, publicPath: '/e-stat-boundary-2020', watch: false }]
           : []),
       ],
       open: true,

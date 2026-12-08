@@ -1,5 +1,6 @@
 /**
- * @file 行政区域の範囲（PoC）。都道府県と市区町村の範囲は geolonia/japanese-admins の GeoJSON を使う。
+ * @file 行政区域の範囲（PoC）。都道府県と市区町村の範囲は geolonia/japanese-admins の GeoJSON を、
+ * 町丁・字の区域は geolonia/e-stat-boundary-2020 の GeoJSON を使う。
  * 都道府県のファイルを取れないときは、住所データ API の市区町村の代表点から広さを求める。
  */
 
@@ -7,6 +8,7 @@ import type { GeoloniaMap } from '@geolonia/maps-core';
 import type { FeatureCollection, Polygon } from 'geojson';
 
 const ADMINS_BASE = 'https://cdn.geolonia.com/japanese-admins';
+const E_STAT_BASE = 'https://cdn.geolonia.com/e-stat-boundary-2020';
 const ADDRESS_API =
   'https://japanese-addresses-v2.geoloniamaps.com/api/ja.json';
 
@@ -60,6 +62,80 @@ export const fetchAdmin = (
   adminCode: string,
 ): Promise<FeatureCollection<Polygon>> =>
   fetchArea(`${adminCode.slice(0, 2)}/${adminCode}.json`);
+
+/** 町丁・字の区域（geolonia/e-stat-boundary-2020）。 */
+export type TownProps = {
+  KEY_CODE: string;
+  S_NAME: string | null;
+  /** 8101 は町丁・字、8154 は水面調査区 */
+  HCODE: string;
+};
+export type Towns = FeatureCollection<Polygon, TownProps>;
+
+const eStatBase = (): string =>
+  (globalThis as { GEOLONIA_E_STAT_BASE?: string }).GEOLONIA_E_STAT_BASE ??
+  E_STAT_BASE;
+
+const townCache = new Map<string, Promise<Towns>>();
+
+/** 市区町村の町丁・字の区域を取得する。同じ URL は 1 回だけ取りに行く（失敗したら次に取り直す）。 */
+export const fetchTowns = (adminCode: string): Promise<Towns> => {
+  const url = `${eStatBase()}/${adminCode.slice(0, 2)}/${adminCode}.json`;
+  let p = townCache.get(url);
+  if (!p) {
+    p = (async () => {
+      try {
+        return await getJson<Towns>(url);
+      } catch (e) {
+        townCache.delete(url);
+        throw e;
+      }
+    })();
+    townCache.set(url, p);
+  }
+  return p;
+};
+
+/** 偶奇判定で、点がリングの内側にあるか。 */
+const inRing = ([x, y]: [number, number], ring: number[][]): boolean => {
+  let inside = false;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    const [xi, yi] = ring[i];
+    const [xj, yj] = ring[j];
+    if (yi > y !== yj > y && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) {
+      inside = !inside;
+    }
+  }
+  return inside;
+};
+
+const inPolygon = (point: [number, number], polygon: Polygon): boolean => {
+  const [outer, ...holes] = polygon.coordinates;
+  return inRing(point, outer) && !holes.some((h) => inRing(point, h));
+};
+
+/**
+ * 点を含む町丁・字の区域を返す。飛び地も含めて、同じ KEY_CODE の Polygon をすべて返す。
+ * 水面調査区と、名前の無い区域は返さない。見つからなければ undefined。
+ */
+export const townAt = (
+  towns: Towns,
+  point: [number, number],
+): Towns | undefined => {
+  const hit = towns.features.find(
+    (f) =>
+      f.properties.HCODE === '8101' &&
+      f.properties.S_NAME !== null &&
+      inPolygon(point, f.geometry),
+  );
+  if (!hit) return undefined;
+  return {
+    type: 'FeatureCollection',
+    features: towns.features.filter(
+      (f) => f.properties.KEY_CODE === hit.properties.KEY_CODE,
+    ),
+  };
+};
 
 /** 都道府県の範囲。`view` は地図を合わせる範囲（離れた島を除く）で、[西, 南, 東, 北]。 */
 export type PrefArea = FeatureCollection<Polygon> & {

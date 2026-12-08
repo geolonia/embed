@@ -20,9 +20,10 @@
   </div>
 
   <script>
-    // PoC: 範囲のファイルを、dev サーバーが配信する手元の japanese-admins から取る。?admins=cdn なら CDN から取る。
+    // PoC: 範囲のファイルを、dev サーバーが配信する手元の japanese-admins と e-stat-boundary-2020 から取る。?admins=cdn なら CDN から取る。
     if (new URLSearchParams(location.search).get('admins') !== 'cdn') {
       window.GEOLONIA_ADMINS_BASE = '/japanese-admins';
+      window.GEOLONIA_E_STAT_BASE = '/e-stat-boundary-2020';
     }
   </script>
   <script src="./embed?geolonia-api-key=YOUR-API-KEY"></script>

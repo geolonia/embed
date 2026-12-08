@@ -12,6 +12,8 @@ import {
   drawArea,
   fetchAdmin,
   fetchPref,
+  fetchTowns,
+  townAt,
   prefBounds,
   viewBounds,
   type Bounds,
@@ -179,11 +181,24 @@ export const placeByAddress = async (
       // 都道府県: 範囲を描き、`view` に合わせる。ファイルが無ければ代表点からの近似に合わせる。
       const pref = await fetchPref(result.prefCode).catch(warn);
       area = pref;
-      bounds = (pref && viewBounds(pref)) ??
+      bounds =
+        (pref && viewBounds(pref)) ??
         (await prefBounds(result.prefCode).catch(() => undefined));
     } else if (result.adminCode) {
-      area = await fetchAdmin(result.adminCode).catch(warn);
-      if (result.matchedLevel === 2 && area) bounds = areaBounds(area);
+      const adminCode = result.adminCode;
+      const [city, towns] = await Promise.all([
+        fetchAdmin(adminCode).catch(warn),
+        // 町字まで分かり、位置も町字の代表点以上に正確なら、その位置を含む町丁・字の区域を塗る。
+        // 町字に代表点が無いと位置は市区町村の代表点になり、別の町丁・字を塗ってしまうので探さない。
+        // 見つからなければ市区町村の範囲を塗る。
+        result.matchedLevel >= 3 && result.level >= 3
+          ? fetchTowns(adminCode).catch(warn)
+          : undefined,
+      ]);
+      const town = towns ? townAt(towns, result.center) : undefined;
+      area = town ?? city;
+      if (result.matchedLevel === 2 && city) bounds = areaBounds(city);
+      if (result.matchedLevel === 3 && town) bounds = areaBounds(town);
     }
     if (removal.removed || !current()) return;
 
