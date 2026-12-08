@@ -54,9 +54,15 @@ const makeMap = () => {
   let onRemove: (() => void) | undefined;
   const map = {
     jumpTo: vi.fn(),
+    easeTo: vi.fn(),
+    fitBounds: vi.fn(),
+    isStyleLoaded: () => true,
+    getSource: () => undefined,
+    addSource: vi.fn(),
+    addLayer: vi.fn(),
     getCanvasContainer: () => canvasContainer,
-    once: vi.fn((_: string, cb: () => void) => {
-      onRemove = cb;
+    once: vi.fn((event: string, cb: () => void) => {
+      if (event === 'remove') onRemove = cb;
     }),
   };
   return {
@@ -81,7 +87,9 @@ const atts = (extra: Record<string, string> = {}) =>
   }) as unknown as EmbedAttributes;
 
 const found = (level = 3): typeof Geocode =>
-  vi.fn().mockResolvedValue({ center: [139.77, 35.71], level });
+  vi
+    .fn()
+    .mockResolvedValue({ center: [139.77, 35.71], level, matchedLevel: level });
 
 beforeEach(() => {
   markers.length = 0;
@@ -229,13 +237,11 @@ describe('placeByAddress', () => {
   it('見つからないときは地図もマーカーもそのままで、status は not-found', async () => {
     const { map, jumpTo } = makeMap();
     const error = vi.spyOn(console, 'error').mockImplementation(() => {});
-    const resolve: typeof Geocode = vi
-      .fn()
-      .mockRejectedValue(
-        Object.assign(new Error('no result for "x".'), {
-          code: 'ZERO_RESULTS',
-        }),
-      );
+    const resolve: typeof Geocode = vi.fn().mockRejectedValue(
+      Object.assign(new Error('no result for "x".'), {
+        code: 'ZERO_RESULTS',
+      }),
+    );
     const target = makeTarget({ address: 'x' });
     await placeByAddress(map, target, atts(), resolve);
     expect(jumpTo).not.toHaveBeenCalled();
@@ -280,7 +286,7 @@ describe('placeByAddress', () => {
     const target = makeTarget({ address: 'x' });
     const resolve: typeof Geocode = async () => {
       remove();
-      return { center: [139.77, 35.71], level: 3 };
+      return { center: [139.77, 35.71], level: 3, matchedLevel: 3 };
     };
     await placeByAddress(map, target, atts(), resolve);
     expect(jumpTo).not.toHaveBeenCalled();

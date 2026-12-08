@@ -7,6 +7,13 @@
 import type { GeoloniaMap } from '@geolonia/maps-core';
 import type { EmbedAttributes, EmbedPlugin } from '../../types';
 import { geocode, zoomForLevel, type GeocodeResult } from './geocode';
+import {
+  areaBounds,
+  drawArea,
+  fetchAdmin,
+  prefBounds,
+  type Bounds,
+} from './area';
 
 /** `data-address-status` に書く、処理の結果。 */
 export type AddressStatus = 'ok' | 'not-found' | 'error';
@@ -34,9 +41,9 @@ const addMarker = (
   atts: EmbedAttributes,
   center: [number, number],
 ) => {
-  if (atts.marker !== 'on') return;
+  if (atts.marker !== 'on') return undefined;
   const { Marker, Popup } = window.geolonia;
-  if (!Marker || !Popup) return;
+  if (!Marker || !Popup) return undefined;
 
   let marker: InstanceType<typeof Marker> | undefined;
   if (atts.customMarker) {
@@ -68,6 +75,7 @@ const addMarker = (
     }
   }
   marker.getElement().classList.add('geolonia-clickable-marker');
+  return marker;
 };
 
 /** 位置の細かさに合わせたズームで、アニメーションなしで動かす。`data-zoom` があれば優先する。 */
@@ -75,21 +83,44 @@ const moveTo = (
   map: GeoloniaMap,
   target: HTMLElement,
   result: GeocodeResult,
+  bounds: Bounds | undefined,
+  animate: boolean,
 ) => {
   const specified = Number.parseFloat(target.dataset.zoom ?? '');
-  map.jumpTo({
+  if (!Number.isFinite(specified) && bounds) {
+    map.fitBounds(bounds, { padding: 24, maxZoom: 15, animate });
+    return;
+  }
+  const camera = {
     center: result.center,
     zoom: Number.isFinite(specified) ? specified : zoomForLevel(result.level),
-  });
+  };
+  if (animate) map.easeTo(camera);
+  else map.jumpTo(camera);
 };
 
+type Marker = NonNullable<ReturnType<typeof addMarker>>;
+
+/** 1 つのコンテナの表示の状態。`data-address` が変わるたびに使い回す。 */
+type Placement = {
+  /** 何回目の解決か。古い解決の結果を捨てるのに使う。 */
+  seq: number;
+  marker?: Marker;
+  /** 最初の解決が済んだか。最初だけ地図の絵を隠し、アニメーションしない。 */
+  shown: boolean;
+};
+
+const placements = new WeakMap<HTMLElement, Placement>();
+
 /**
- * 住所を位置にして、地図を動かしてマーカーを立てる。`geocode` は差し替えられる（テスト用）。
+ * 住所を位置にして、地図を動かす。`geocode` は差し替えられる（テスト用）。
  *
+ * - 都道府県までしか読めなければ、その都道府県の広さに合わせる。
+ * - 市区町村まで読めれば、市区町村の範囲を描いて、範囲に合わせる。
+ * - 町字より細かく読めれば、市区町村の範囲を描いたまま、位置にマーカーを立てる。
  * - `data-lat` と `data-lng` の両方があるときは、そちらが優先で、何もしない。
- * - 住所の解決中は、既定の位置の地図が見えないよう、地図の絵を隠す。成功しても失敗しても
- *   必ず戻す。
- * - 失敗したら、地図は既定の位置のまま、コンソールにエラーを出す。結果は
+ * - 最初の解決中は、既定の位置の地図が見えないよう、地図の絵を隠す。
+ * - 失敗したら、地図はそのまま、コンソールにエラーを出す。結果は
  *   `data-address-status`（`ok`、`not-found`、`error`）に書く。
  */
 export const placeByAddress = async (
@@ -98,21 +129,62 @@ export const placeByAddress = async (
   atts: EmbedAttributes,
   resolve: typeof geocode = geocode,
 ): Promise<void> => {
-  const address = target.dataset.address?.trim();
-  if (!address) return;
   if (isPresent(target.dataset.lat) && isPresent(target.dataset.lng)) return;
+  let placement = placements.get(target);
+  if (!placement) {
+    placement = { seq: 0, shown: false };
+    placements.set(target, placement);
+  }
+  const seq = ++placement.seq;
+  const current = () => placement.seq === seq;
+  const address = target.dataset.address?.trim();
+  if (!address) {
+    placement.marker?.remove();
+    placement.marker = undefined;
+    void drawArea(map);
+    delete target.dataset.addressStatus;
+    delete target.dataset.addressLevel;
+    return;
+  }
 
   const removal = watchRemoval(map);
+  const first = !placement.shown;
   const canvasContainer = map.getCanvasContainer();
-  canvasContainer.style.visibility = 'hidden';
+  if (first) canvasContainer.style.visibility = 'hidden';
   let status: AddressStatus = 'error';
   try {
     const result = await resolve(address);
-    if (removal.removed) return;
-    moveTo(map, target, result);
-    addMarker(map, target, atts, result.center);
+    if (removal.removed || !current()) return;
+
+    const [area, bounds] = await Promise.all([
+      result.adminCode
+        ? fetchAdmin(result.adminCode).catch((e: unknown) => {
+            // eslint-disable-next-line no-console
+            console.warn(
+              `[Geolonia] data-address: ${e instanceof Error ? e.message : String(e)}`,
+            );
+            return undefined;
+          })
+        : undefined,
+      result.matchedLevel === 1 && result.prefCode
+        ? prefBounds(result.prefCode).catch(() => undefined)
+        : undefined,
+    ]);
+    if (removal.removed || !current()) return;
+
+    placement.marker?.remove();
+    placement.marker = undefined;
+    void drawArea(map, area);
+    const fit = result.matchedLevel === 2 && area ? areaBounds(area) : bounds;
+    moveTo(map, target, result, fit, !first);
+    if (result.matchedLevel >= 3) {
+      placement.marker = addMarker(map, target, atts, result.center);
+    }
+    target.dataset.addressLevel = String(result.matchedLevel);
     status = 'ok';
   } catch (e) {
+    if (!current()) return;
+    delete target.dataset.addressLevel;
     status =
       (e as { code?: string })?.code === 'ZERO_RESULTS' ? 'not-found' : 'error';
     // eslint-disable-next-line no-console
@@ -120,8 +192,9 @@ export const placeByAddress = async (
       `[Geolonia] data-address: ${e instanceof Error ? e.message : String(e)}`,
     );
   } finally {
-    if (!removal.removed) {
+    if (!removal.removed && current()) {
       canvasContainer.style.visibility = '';
+      placement.shown = true;
       target.dataset.addressStatus = status;
     }
   }
@@ -133,6 +206,15 @@ export const addressPlugin: EmbedPlugin<{ address?: string }> = (
   atts,
 ) => {
   void placeByAddress(map, target, atts);
+  // `data-address` を書き換えると、その住所へ動き直す（インクリメンタル検索用）。
+  const observer = new MutationObserver(() => {
+    void placeByAddress(map, target, atts);
+  });
+  observer.observe(target, {
+    attributes: true,
+    attributeFilter: ['data-address'],
+  });
+  map.once('remove', () => observer.disconnect());
 };
 
 if (typeof window !== 'undefined') {

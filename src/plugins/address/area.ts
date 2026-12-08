@@ -1,0 +1,147 @@
+/**
+ * @file 行政区域の範囲（PoC）。市区町村の範囲は geolonia/japanese-admins の GeoJSON を、
+ * 都道府県の広さは住所データ API の市区町村の代表点から求める。
+ */
+
+import type { GeoloniaMap } from '@geolonia/maps-core';
+import type { FeatureCollection, Polygon } from 'geojson';
+
+const ADMINS_BASE = 'https://cdn.geolonia.com/japanese-admins';
+const ADDRESS_API =
+  'https://japanese-addresses-v2.geoloniamaps.com/api/ja.json';
+
+export const SOURCE_ID = 'geolonia-address-area';
+const FILL_ID = `${SOURCE_ID}-fill`;
+const LINE_ID = `${SOURCE_ID}-line`;
+
+export type Bounds = [[number, number], [number, number]];
+
+const EMPTY: FeatureCollection<Polygon> = {
+  type: 'FeatureCollection',
+  features: [],
+};
+
+const adminCache = new Map<string, Promise<FeatureCollection<Polygon>>>();
+
+const getJson = async <T>(url: string): Promise<T> => {
+  const res = await fetch(url);
+  if (!res.ok) throw new Error(`failed to load ${url} (HTTP ${res.status})`);
+  return (await res.json()) as T;
+};
+
+/** 市区町村の範囲を取得する。同じコードは 1 回だけ取りに行く（失敗したら次に取り直す）。 */
+export const fetchAdmin = (
+  adminCode: string,
+): Promise<FeatureCollection<Polygon>> => {
+  let p = adminCache.get(adminCode);
+  if (!p) {
+    p = (async () => {
+      try {
+        return await getJson<FeatureCollection<Polygon>>(
+          `${ADMINS_BASE}/${adminCode.slice(0, 2)}/${adminCode}.json`,
+        );
+      } catch (e) {
+        adminCache.delete(adminCode);
+        throw e;
+      }
+    })();
+    adminCache.set(adminCode, p);
+  }
+  return p;
+};
+
+type JaJson = {
+  data: {
+    code: number;
+    point: [number, number];
+    cities: { point: [number, number] }[];
+  }[];
+};
+let jaJson: Promise<JaJson> | undefined;
+
+/**
+ * 都道府県の広さを、市区町村の代表点の範囲で近似する。都道府県の範囲のデータが無いための代用。
+ * 離島（例: 東京都の小笠原村）まで含めると地図が海ばかりになるので、都道府県庁からの距離が
+ * 中央値の 4 倍を超える代表点は外す。
+ */
+export const prefBounds = async (
+  prefCode: string,
+): Promise<Bounds | undefined> => {
+  jaJson ??= getJson<JaJson>(ADDRESS_API);
+  let json: JaJson;
+  try {
+    json = await jaJson;
+  } catch (e) {
+    jaJson = undefined;
+    throw e;
+  }
+  const pref = json.data.find((p) =>
+    String(p.code).padStart(6, '0').startsWith(prefCode),
+  );
+  if (!pref) return undefined;
+  const [ox, oy] = pref.point;
+  const dist = ([x, y]: [number, number]) => Math.hypot(x - ox, y - oy);
+  const points = pref.cities.map((c) => c.point);
+  const sorted = points.map(dist).sort((a, b) => a - b);
+  const median = sorted[Math.floor(sorted.length / 2)] ?? 0;
+  const near = points.filter((p) => dist(p) <= Math.max(median * 4, 0.05));
+  return boundsOf([pref.point, ...near]);
+};
+
+const boundsOf = (points: [number, number][]): Bounds | undefined => {
+  if (points.length === 0) return undefined;
+  let [x0, y0, x1, y1] = [180, 90, -180, -90];
+  for (const [x, y] of points) {
+    x0 = Math.min(x0, x);
+    y0 = Math.min(y0, y);
+    x1 = Math.max(x1, x);
+    y1 = Math.max(y1, y);
+  }
+  return [
+    [x0, y0],
+    [x1, y1],
+  ];
+};
+
+/** 範囲の外接矩形。 */
+export const areaBounds = (
+  fc: FeatureCollection<Polygon>,
+): Bounds | undefined =>
+  boundsOf(
+    fc.features.flatMap((f) => f.geometry.coordinates[0] as [number, number][]),
+  );
+
+const whenStyleReady = (map: GeoloniaMap): Promise<void> =>
+  map.isStyleLoaded()
+    ? Promise.resolve()
+    : new Promise((resolve) => {
+        map.once('load', () => resolve());
+      });
+
+/** 範囲を描く。空の FeatureCollection を渡すと消える。 */
+export const drawArea = async (
+  map: GeoloniaMap,
+  fc: FeatureCollection<Polygon> = EMPTY,
+  color = '#1e6ec8',
+): Promise<void> => {
+  await whenStyleReady(map);
+  const source = map.getSource(SOURCE_ID) as
+    { setData?: (d: unknown) => void } | undefined;
+  if (source?.setData) {
+    source.setData(fc);
+    return;
+  }
+  map.addSource(SOURCE_ID, { type: 'geojson', data: fc });
+  map.addLayer({
+    id: FILL_ID,
+    type: 'fill',
+    source: SOURCE_ID,
+    paint: { 'fill-color': color, 'fill-opacity': 0.15 },
+  });
+  map.addLayer({
+    id: LINE_ID,
+    type: 'line',
+    source: SOURCE_ID,
+    paint: { 'line-color': color, 'line-width': 2 },
+  });
+};
