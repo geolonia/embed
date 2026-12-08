@@ -24,6 +24,9 @@ importers:
       '@eslint/js':
         specifier: ^10.0.1
         version: 10.0.1(eslint@10.15.0(supports-color@8.1.1))
+      '@geolonia/normalize-japanese-addresses':
+        specifier: ^3.2.0
+        version: 3.2.0
       '@types/geojson':
         specifier: ^7946.0.16
         version: 7946.0.16
@@ -369,6 +372,13 @@ packages:
       '@noble/hashes':
         optional: true
 
+  '@geolonia/japanese-addresses-v2@0.0.5':
+    resolution: {integrity: sha512-oQsBRSCGVp18xDpHMGjudJuOmr5NNu4D+LSljAGW2w2oyDTa7KM34Id6ZSILBs/PqvKGfvpMCb8aOfW+tblMWg==}
+
+  '@geolonia/japanese-numeral@1.1.1':
+    resolution: {integrity: sha512-1h+vzZnwrB60GcmlGqt4sp6MSwVZ6vqkOjzGKPGHlQwapTlbfVw/9bo2iRKVY77csyNtuYYlkZweONKGaPUqog==}
+    engines: {node: '>=18'}
+
   '@geolonia/maplibre-gesture-handling@3.0.0':
     resolution: {integrity: sha512-V0LvBr4nxoxXBcVYMrpTH8s9eyT4cumRLKYL/RXq+X8jA5c4hSjx0dHURZFi884qqEI0neIPzxdmS975DqV6hA==}
     peerDependencies:
@@ -378,6 +388,10 @@ packages:
     resolution: {integrity: sha512-mH0jxqAxQm2nL2VV95mmqUXPdneQ0zJcOoAXfT/PL3ae5vf/bpRGOMKB/t/YOYkt6uwMlDsNuJ2CgxeZK8npPw==}
     peerDependencies:
       maplibre-gl: ^6.0.0
+
+  '@geolonia/normalize-japanese-addresses@3.2.0':
+    resolution: {integrity: sha512-c0lsDWCs5TwSHgY7l9oLF10zbvXLa2bjAK3Oh6vYMMALlVFKcTDD3/hCwutIiuuuukVK/L3fDtrl1fgB5ScFUw==}
+    engines: {node: '>=22'}
 
   '@gerrit0/mini-shiki@3.23.0':
     resolution: {integrity: sha512-bEMORlG0cqdjVyCEuU0cDQbORWX+kYCeo0kV1lbxF5bt4r7SID2l9bqsxJEM0zndaxpOUT7riCyIVEuqq/Ynxg==}
@@ -2420,6 +2434,9 @@ packages:
     resolution: {integrity: sha512-NAigyu8hfvJe7MsS18mnc4is0MZtau3QMdBklaJKK23oBQb6occO3UPM3vHmTckW8KhfyjMZaUOqdTFEYliHgg==}
     engines: {node: '>=22'}
 
+  papaparse@5.7.1:
+    resolution: {integrity: sha512-qOR+UDWv6D3hMxnWWOk0ZpBdCkd+kw5Yh7aXOaNSQU8A+73EA2bhW7EiUix/hY0yulUi5FRvt7PpYSI2VDvY0g==}
+
   parent-module@1.0.1:
     resolution: {integrity: sha512-GQ2EWRpQV8/o+Aw8YqtfZZPfNRWZYkbidE9k5rpl/hC3vtHHBfGm2Ifi6qWV+coDGkrUKZAxE3Lot5kcsRlh+g==}
     engines: {node: '>=6'}
@@ -3458,6 +3475,10 @@ snapshots:
     optionalDependencies:
       '@noble/hashes': 1.8.0
 
+  '@geolonia/japanese-addresses-v2@0.0.5': {}
+
+  '@geolonia/japanese-numeral@1.1.1': {}
+
   '@geolonia/maplibre-gesture-handling@3.0.0(maplibre-gl@6.19.0)':
     dependencies:
       maplibre-gl: 6.19.0
@@ -3471,6 +3492,13 @@ snapshots:
       pmtiles: 4.5.0
       sanitize-html: 2.18.1
       tinycolor2: 1.6.0
+
+  '@geolonia/normalize-japanese-addresses@3.2.0':
+    dependencies:
+      '@geolonia/japanese-addresses-v2': 0.0.5
+      '@geolonia/japanese-numeral': 1.1.1
+      lru-cache: 11.5.3
+      papaparse: 5.7.1
 
   '@gerrit0/mini-shiki@3.23.0':
     dependencies:
@@ -5700,6 +5728,8 @@ snapshots:
   p-retry@8.0.1:
     dependencies:
       is-network-error: 1.3.2
+
+  papaparse@5.7.1: {}
 
   parent-module@1.0.1:
     dependencies:

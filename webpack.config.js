@@ -2,6 +2,7 @@ const path = require('path');
 const { BundleAnalyzerPlugin } = require('webpack-bundle-analyzer');
 const { BannerPlugin, DefinePlugin } = require('webpack');
 const esbuild = require('esbuild');
+const fs = require('fs');
 
 /**
  * maplibre-gl v6 の worker を、依存する `maplibre-gl-shared.mjs` ごと自己完結する
@@ -138,4 +139,50 @@ const embedCoreConfig = {
   },
 };
 
-module.exports = [embedConfig, embedCoreConfig];
+/**
+ * `data-address` プラグイン。embed 本体とは別の 1 ファイルとして配る。`@geolonia/
+ * normalize-japanese-addresses`（minify して gzip で 20 KB 前後）を同梱するので、
+ * `data-address` を使わないページの embed 本体は大きくならない。
+ *
+ * maplibre-gl は同梱しない。プラグインは実行時に `window.geolonia` の `Marker` と
+ * `Popup` を使い、`@geolonia/maps-core` からは型だけを取り込む。maplibre の banner や
+ * worker の埋め込みも要らないので、`sharedConfig` の plugins は使わない。
+ * 単体で読み込める script として出すので `library` は付けない。
+ */
+// NJA は package.json を exports へ出していないので、main のパスから読む。
+const njaVersion = JSON.parse(
+  fs.readFileSync(
+    path.join(
+      path.dirname(require.resolve('@geolonia/normalize-japanese-addresses')),
+      '..',
+      'package.json',
+    ),
+    'utf8',
+  ),
+).version;
+
+const addressPluginConfig = {
+  name: 'plugin-address',
+  dependencies: ['embed'],
+  plugins: [
+    // 同梱した NJA（MIT）の表記。バージョンは依存から読むので手で追従しなくてよい。
+    new BannerPlugin({
+      banner: `/**
+* @geolonia/normalize-japanese-addresses v${njaVersion}
+* @license MIT. https://github.com/geolonia/normalize-japanese-addresses/blob/master/LICENSE
+*/`,
+      raw: true,
+      entryOnly: true,
+    }),
+  ],
+  module: sharedConfig.module,
+  resolve: sharedConfig.resolve,
+  entry: './src/plugins/address/index.ts',
+  output: {
+    path: path.join(__dirname, 'dist'),
+    filename: path.join('plugins', 'address.js'),
+    clean: false,
+  },
+};
+
+module.exports = [embedConfig, embedCoreConfig, addressPluginConfig];

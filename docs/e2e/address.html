@@ -1,0 +1,29 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="UTF-8">
+  <link rel="stylesheet" href="../style.css">
+  <meta name="viewport" content="initial-scale=1,maximum-scale=1,user-scalable=no" />
+  <title>@geolonia/embed - data-address plugin</title>
+  <style>
+    .geolonia { width: 400px; height: 250px; margin-bottom: 16px; }
+  </style>
+</head>
+<body>
+  <div class="example">
+    <h2>data-address</h2>
+    <!-- 住所だけ。町字の代表点（level 3）へ動き、コンテナの中の HTML がポップアップになる -->
+    <div id="map-address" class="geolonia" data-lazy-loading="off" data-address="東京都台東区上野公園" data-open-popup="on">上野公園</div>
+    <!-- data-zoom が優先される -->
+    <div id="map-zoom" class="geolonia" data-lazy-loading="off" data-address="東京都台東区上野公園" data-zoom="10"></div>
+    <!-- data-marker="off" ではマーカーを立てない -->
+    <div id="map-no-marker" class="geolonia" data-lazy-loading="off" data-address="東京都台東区上野公園" data-marker="off"></div>
+    <!-- data-lat と data-lng の両方があれば、そちらが優先で住所は使わない -->
+    <div id="map-latlng" class="geolonia" data-lazy-loading="off" data-lat="35" data-lng="139" data-zoom="8" data-address="東京都台東区上野公園"></div>
+    <!-- 住所として読めない文字列。地図は壊れず、マーカーも立たない -->
+    <div id="map-not-found" class="geolonia" data-lazy-loading="off" data-address="あいうえお"></div>
+  </div>
+  <script src="../embed?geolonia-api-key=YOUR-API-KEY"></script>
+  <script src="../plugins/address.js"></script>
+</body>
+</html>
