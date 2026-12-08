@@ -19,6 +19,12 @@
     <div id="map" class="geolonia" data-lazy-loading="off" data-address="東京都"></div>
   </div>
 
+  <script>
+    // PoC: 範囲のファイルを、dev サーバーが配信する手元の japanese-admins から取る。?admins=cdn なら CDN から取る。
+    if (new URLSearchParams(location.search).get('admins') !== 'cdn') {
+      window.GEOLONIA_ADMINS_BASE = '/japanese-admins';
+    }
+  </script>
   <script src="./embed?geolonia-api-key=YOUR-API-KEY"></script>
   <script src="./plugins/address.js"></script>
   <script>

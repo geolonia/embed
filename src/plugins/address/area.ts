@@ -1,6 +1,6 @@
 /**
- * @file 行政区域の範囲（PoC）。市区町村の範囲は geolonia/japanese-admins の GeoJSON を、
- * 都道府県の広さは住所データ API の市区町村の代表点から求める。
+ * @file 行政区域の範囲（PoC）。都道府県と市区町村の範囲は geolonia/japanese-admins の GeoJSON を使う。
+ * 都道府県のファイルを取れないときは、住所データ API の市区町村の代表点から広さを求める。
  */
 
 import type { GeoloniaMap } from '@geolonia/maps-core';
@@ -29,26 +29,55 @@ const getJson = async <T>(url: string): Promise<T> => {
   return (await res.json()) as T;
 };
 
-/** 市区町村の範囲を取得する。同じコードは 1 回だけ取りに行く（失敗したら次に取り直す）。 */
-export const fetchAdmin = (
-  adminCode: string,
-): Promise<FeatureCollection<Polygon>> => {
-  let p = adminCache.get(adminCode);
+/**
+ * 範囲のファイルの置き場所。PoC では、ページが `window.GEOLONIA_ADMINS_BASE` を決めていればそれを使う
+ * （手元で配信した japanese-admins を試すため）。
+ */
+const adminsBase = (): string =>
+  (globalThis as { GEOLONIA_ADMINS_BASE?: string }).GEOLONIA_ADMINS_BASE ??
+  ADMINS_BASE;
+
+/** 同じパスは 1 回だけ取りに行く（失敗したら次に取り直す）。 */
+const fetchArea = <T>(path: string): Promise<T> => {
+  const url = `${adminsBase()}/${path}`;
+  let p = adminCache.get(url) as Promise<T> | undefined;
   if (!p) {
     p = (async () => {
       try {
-        return await getJson<FeatureCollection<Polygon>>(
-          `${ADMINS_BASE}/${adminCode.slice(0, 2)}/${adminCode}.json`,
-        );
+        return await getJson<T>(url);
       } catch (e) {
-        adminCache.delete(adminCode);
+        adminCache.delete(url);
         throw e;
       }
     })();
-    adminCache.set(adminCode, p);
+    adminCache.set(url, p as Promise<FeatureCollection<Polygon>>);
   }
   return p;
 };
+
+/** 市区町村の範囲を取得する。 */
+export const fetchAdmin = (
+  adminCode: string,
+): Promise<FeatureCollection<Polygon>> =>
+  fetchArea(`${adminCode.slice(0, 2)}/${adminCode}.json`);
+
+/** 都道府県の範囲。`view` は地図を合わせる範囲（離れた島を除く）で、[西, 南, 東, 北]。 */
+export type PrefArea = FeatureCollection<Polygon> & {
+  view?: [number, number, number, number];
+};
+
+/** 都道府県の範囲を取得する。 */
+export const fetchPref = (prefCode: string): Promise<PrefArea> =>
+  fetchArea(`${prefCode}.json`);
+
+/** `view` を fitBounds に渡せる形にする。 */
+export const viewBounds = (area: PrefArea): Bounds | undefined =>
+  area.view
+    ? [
+        [area.view[0], area.view[1]],
+        [area.view[2], area.view[3]],
+      ]
+    : undefined;
 
 type JaJson = {
   data: {

@@ -11,7 +11,9 @@ import {
   areaBounds,
   drawArea,
   fetchAdmin,
+  fetchPref,
   prefBounds,
+  viewBounds,
   type Bounds,
 } from './area';
 
@@ -156,27 +158,31 @@ export const placeByAddress = async (
     const result = await resolve(address);
     if (removal.removed || !current()) return;
 
-    const [area, bounds] = await Promise.all([
-      result.adminCode
-        ? fetchAdmin(result.adminCode).catch((e: unknown) => {
-            // eslint-disable-next-line no-console
-            console.warn(
-              `[Geolonia] data-address: ${e instanceof Error ? e.message : String(e)}`,
-            );
-            return undefined;
-          })
-        : undefined,
-      result.matchedLevel === 1 && result.prefCode
-        ? prefBounds(result.prefCode).catch(() => undefined)
-        : undefined,
-    ]);
+    const warn = (e: unknown) => {
+      // eslint-disable-next-line no-console
+      console.warn(
+        `[Geolonia] data-address: ${e instanceof Error ? e.message : String(e)}`,
+      );
+      return undefined;
+    };
+    let area;
+    let bounds;
+    if (result.matchedLevel === 1 && result.prefCode) {
+      // 都道府県: 範囲を描き、`view` に合わせる。ファイルが無ければ代表点からの近似に合わせる。
+      const pref = await fetchPref(result.prefCode).catch(warn);
+      area = pref;
+      bounds = (pref && viewBounds(pref)) ??
+        (await prefBounds(result.prefCode).catch(() => undefined));
+    } else if (result.adminCode) {
+      area = await fetchAdmin(result.adminCode).catch(warn);
+      if (result.matchedLevel === 2 && area) bounds = areaBounds(area);
+    }
     if (removal.removed || !current()) return;
 
     placement.marker?.remove();
     placement.marker = undefined;
     void drawArea(map, area);
-    const fit = result.matchedLevel === 2 && area ? areaBounds(area) : bounds;
-    moveTo(map, target, result, fit, !first);
+    moveTo(map, target, result, bounds, !first);
     if (result.matchedLevel >= 3) {
       placement.marker = addMarker(map, target, atts, result.center);
     }
