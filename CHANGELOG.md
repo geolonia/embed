@@ -14,18 +14,24 @@
   ```
   - 住所は [`@geolonia/normalize-japanese-addresses`](https://github.com/geolonia/normalize-japanese-addresses) で読みます。住所データは `https://japanese-addresses-v2.geoloniamaps.com` から取得します。
   - 読めたところまでの範囲（都道府県、市区町村、町丁・字）を塗り、地図をその範囲に合わせます。範囲は `https://cdn.geolonia.com` から取得し、塗っている間は、そのデータの出典（国土数値情報、または e-Stat）を地図の出典表示に出します。
-  - 町丁・字より細かく読めたときは、マーカーを立てます。`data-marker`、`data-custom-marker`、ポップアップなどは、`data-lat` / `data-lng` のときと同じように使えます。
+  - 町丁・字まで読めたとき（町丁・字、街区、住居表示・地番）は、マーカーを立てます。都道府県・市区町村までのときは、範囲を塗るだけです。`data-marker`、`data-custom-marker`、ポップアップなどは、`data-lat` / `data-lng` のときと同じように使えます。
   - `data-address` を書き換えると、新しい住所へアニメーションで動きます。結果はコンテナの `data-address-status`（`ok`、`not-found`、`error`）に書きます。
   - Content-Security-Policy を設定しているサイトでは、`connect-src` に `https://japanese-addresses-v2.geoloniamaps.com` と `https://cdn.geolonia.com` を加えてください。詳しくは README の「data-address attribute (plugin)」を見てください。
-- **Fix**: `data-geojson` に対応していない値（JSON として読めない要素、インラインの JSON 文字列、`./` の無い相対パス、何も指さないセレクタ、FeatureCollection でない要素）を、`console.warn` で警告して無視するようにしました（[#596](https://github.com/geolonia/embed/pull/596)）。これまでは、JSON として読めない要素を指すと地図そのものが作られませんでした。
-- **Fix**: `data-lang` を `ja`、`en`、`auto` に正規化してから maps-core に渡すようにしました（[#596](https://github.com/geolonia/embed/pull/596)）。ラベルの言語の決まり方は変わりません。
-- **Fix**: 同梱する maps-core 0.9.2 で、地図の破棄、コンストラクタの失敗、`setStyle` の後の片付けの漏れが修正されました（[geolonia/maps-core#195](https://github.com/geolonia/maps-core/pull/195)）。同じコンテナに地図を作り直したときに、前の地図のローディング表示やリスナーが残らなくなります。
+- **Fix**: `data-geojson` に対応していない値（JSON として読めない要素、中身が空の要素、インラインの JSON 文字列、`./` の無い相対パス、何も指さないセレクタ、FeatureCollection でない要素）を、`console.warn` で警告して無視するようにしました（[#596](https://github.com/geolonia/embed/pull/596)）。これまでは、JSON として読めない要素を指すと地図そのものが作られませんでした。
+- **Fix**: `data-lang` を `ja`、`en`、`auto` に正規化してから maps-core に渡すようにしました（[#596](https://github.com/geolonia/embed/pull/596)）。ラベルの言語の決まり方は変わりません。これまでジェスチャー制御（スクロールで地図を動かすときの案内）が付かなかった `ja-jp` などの値でも、付くようになります。
+- **Fix**: 同梱する maps-core 0.9.2 で、次の片付けの漏れが修正されました（[geolonia/maps-core#195](https://github.com/geolonia/maps-core/pull/195)）。
+  - 地図の初期化が例外を投げたときに、ローディング表示と canvas がコンテナに残っていました。
+  - 破棄した地図に遅れて届いたエラーで、同じコンテナに作り直した地図の canvas が消えることがありました。
+  - `setStyle` をくり返すと、`data-simple-vector` のクリックなどのリスナーが増えていました。
+  - 破棄した地図にも、取得し終えた `data-geojson` を書き込もうとしていました。
 - **Docs**: README のインストール例の CDN の URL を `embed/v6` に直し、`data-projection` の節を足しました（[#596](https://github.com/geolonia/embed/pull/596)）。
 
 #### 6.1.1 から更新する場合
 
 - **`data-geojson` に対応していない値を入れていたページでは、その値が警告とともに無視されます。** 地図そのものは作られます。
   - **対応**: URL（`https://...`、`/...`、`./...`）か、中身が GeoJSON の FeatureCollection である要素を指す CSS セレクタを指定してください。
+- **`data-lang` に `ja`、`en`、`auto`、空文字以外の値（`ja-jp` など）を入れていたページでは、ジェスチャー制御が付くようになります。**
+  - **対応**: 付けたくない場合は `data-gesture-handling="off"` を指定してください。
 
 ### v6.1.1
 
