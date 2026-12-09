@@ -1,6 +1,14 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import type { Feature, FeatureCollection, Polygon } from 'geojson';
-import { inArea, labelPoint, townFor } from './area';
+import type { GeoloniaMap } from '@geolonia/maps-core';
+import {
+  ADMINS_ATTRIBUTION,
+  E_STAT_ATTRIBUTION,
+  drawArea,
+  inArea,
+  labelPoint,
+  townFor,
+} from './area';
 
 type Props = { KEY_CODE: string; S_NAME: string | null; HCODE: string };
 
@@ -236,5 +244,78 @@ describe('inArea', () => {
     expect(inArea(towns, [5.5, 5.5])).toBe(true);
     expect(inArea(towns, [1.5, 1.5])).toBe(false);
     expect(inArea(towns, [4, 4])).toBe(false);
+  });
+});
+
+describe('drawArea', () => {
+  const fakeMap = () => {
+    type Src = {
+      attribution?: string;
+      data: unknown;
+      setData: (d: unknown) => void;
+    };
+    const sources = new Map<string, Src>();
+    const layers = new Set<string>();
+    const map = {
+      isStyleLoaded: () => true,
+      getSource: (id: string) => sources.get(id),
+      addSource: vi.fn(
+        (id: string, spec: { data: unknown; attribution?: string }) => {
+          const src: Src = {
+            ...spec,
+            setData: (d: unknown) => {
+              src.data = d;
+            },
+          };
+          sources.set(id, src);
+        },
+      ),
+      removeSource: vi.fn((id: string) => sources.delete(id)),
+      addLayer: vi.fn((l: { id: string }) => layers.add(l.id)),
+      getLayer: (id: string) => (layers.has(id) ? { id } : undefined),
+      removeLayer: vi.fn((id: string) => layers.delete(id)),
+    };
+    return { map: map as unknown as GeoloniaMap, raw: map, sources, layers };
+  };
+  const area = fc(square(0, 0, 1, ueno));
+
+  it('範囲を、その出典を付けて描く', async () => {
+    const { map, sources, layers } = fakeMap();
+    await drawArea(map, area, E_STAT_ATTRIBUTION);
+    const [src] = [...sources.values()];
+    expect(src.data).toEqual(area);
+    expect(src.attribution).toBe(E_STAT_ATTRIBUTION);
+    expect(layers.size).toBe(2);
+  });
+
+  it('出典が同じなら、データだけを差し替える', async () => {
+    const { map, raw, sources } = fakeMap();
+    await drawArea(map, area, ADMINS_ATTRIBUTION);
+    const other = fc(square(5, 5, 1, ueno));
+    await drawArea(map, other, ADMINS_ATTRIBUTION);
+    expect(raw.addSource).toHaveBeenCalledTimes(1);
+    expect([...sources.values()][0].data).toEqual(other);
+  });
+
+  it('出典が変わったら、描き直して出典表示も変える', async () => {
+    const { map, raw, sources, layers } = fakeMap();
+    await drawArea(map, area, ADMINS_ATTRIBUTION);
+    await drawArea(map, area, E_STAT_ATTRIBUTION);
+    expect(raw.addSource).toHaveBeenCalledTimes(2);
+    expect([...sources.values()].map((s) => s.attribution)).toEqual([
+      E_STAT_ATTRIBUTION,
+    ]);
+    expect(layers.size).toBe(2);
+  });
+
+  it('範囲が無ければ、描いたものと出典表示を消す', async () => {
+    const { map, sources, layers } = fakeMap();
+    await drawArea(map, area, E_STAT_ATTRIBUTION);
+    await drawArea(map);
+    expect(sources.size).toBe(0);
+    expect(layers.size).toBe(0);
+    // 何も描いていなければ何もしない
+    await drawArea(map);
+    expect(sources.size).toBe(0);
   });
 });

@@ -8,6 +8,8 @@ import type { GeoloniaMap } from '@geolonia/maps-core';
 import type { EmbedAttributes, EmbedPlugin } from '../../types';
 import { geocode, zoomForLevel, type GeocodeResult } from './geocode';
 import {
+  ADMINS_ATTRIBUTION,
+  E_STAT_ATTRIBUTION,
   areaBounds,
   drawArea,
   fetchAdmin,
@@ -178,6 +180,7 @@ export const placeByAddress = async (
       return undefined;
     };
     let area;
+    let attribution = ADMINS_ATTRIBUTION;
     let bounds;
     let pin = result.center;
     if (result.matchedLevel === 1 && result.prefCode) {
@@ -206,6 +209,7 @@ export const placeByAddress = async (
           )
         : undefined;
       area = town ?? city;
+      if (town) attribution = E_STAT_ATTRIBUTION;
       // 位置が町字の代表点（または市区町村の代表点）で、塗った町丁・字の区域の外にあるときは、
       // ピンを区域の内側に立てる。代表点と e-Stat の区域は出典が違い、川沿いなどで食い違う。
       // 住居表示・地番の位置 (level 8) は、区域の外でもそのまま使う。
@@ -219,7 +223,7 @@ export const placeByAddress = async (
 
     placement.marker?.remove();
     placement.marker = undefined;
-    void drawArea(map, area);
+    void drawArea(map, area, attribution);
     moveTo(map, target, result, bounds, !first);
     if (result.matchedLevel >= 3) {
       placement.marker = addMarker(map, target, atts, pin);

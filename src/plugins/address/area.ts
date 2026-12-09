@@ -1,5 +1,5 @@
 /**
- * @file 行政区域の範囲（PoC）。都道府県と市区町村の範囲は geolonia/japanese-admins の GeoJSON を、
+ * @file 行政区域の範囲。都道府県と市区町村の範囲は geolonia/japanese-admins の GeoJSON を、
  * 町丁・字の区域は geolonia/e-stat-boundary-2020 の GeoJSON を使う。
  * 都道府県のファイルを取れないときは、住所データ API の市区町村の代表点から広さを求める。
  */
@@ -18,11 +18,6 @@ const LINE_ID = `${SOURCE_ID}-line`;
 
 export type Bounds = [[number, number], [number, number]];
 
-const EMPTY: FeatureCollection<Polygon> = {
-  type: 'FeatureCollection',
-  features: [],
-};
-
 const adminCache = new Map<string, Promise<FeatureCollection<Polygon>>>();
 
 const getJson = async <T>(url: string): Promise<T> => {
@@ -31,17 +26,9 @@ const getJson = async <T>(url: string): Promise<T> => {
   return (await res.json()) as T;
 };
 
-/**
- * 範囲のファイルの置き場所。PoC では、ページが `window.GEOLONIA_ADMINS_BASE` を決めていればそれを使う
- * （手元で配信した japanese-admins を試すため）。
- */
-const adminsBase = (): string =>
-  (globalThis as { GEOLONIA_ADMINS_BASE?: string }).GEOLONIA_ADMINS_BASE ??
-  ADMINS_BASE;
-
 /** 同じパスは 1 回だけ取りに行く（失敗したら次に取り直す）。 */
 const fetchArea = <T>(path: string): Promise<T> => {
-  const url = `${adminsBase()}/${path}`;
+  const url = `${ADMINS_BASE}/${path}`;
   let p = adminCache.get(url) as Promise<T> | undefined;
   if (!p) {
     p = (async () => {
@@ -72,15 +59,11 @@ export type TownProps = {
 };
 export type Towns = FeatureCollection<Polygon, TownProps>;
 
-const eStatBase = (): string =>
-  (globalThis as { GEOLONIA_E_STAT_BASE?: string }).GEOLONIA_E_STAT_BASE ??
-  E_STAT_BASE;
-
 const townCache = new Map<string, Promise<Towns>>();
 
 /** 市区町村の町丁・字の区域を取得する。同じ URL は 1 回だけ取りに行く（失敗したら次に取り直す）。 */
 export const fetchTowns = (adminCode: string): Promise<Towns> => {
-  const url = `${eStatBase()}/${adminCode.slice(0, 2)}/${adminCode}.json`;
+  const url = `${E_STAT_BASE}/${adminCode.slice(0, 2)}/${adminCode}.json`;
   let p = townCache.get(url);
   if (!p) {
     p = (async () => {
@@ -351,20 +334,44 @@ const whenStyleReady = (map: GeoloniaMap): Promise<void> =>
         map.once('load', () => resolve());
       });
 
-/** 範囲を描く。空の FeatureCollection を渡すと消える。 */
+/** 都道府県と市区町村の範囲（geolonia/japanese-admins）の出典。 */
+export const ADMINS_ATTRIBUTION =
+  '<a href="https://nlftp.mlit.go.jp/ksj/gml/datalist/KsjTmplt-N03-2026.html" target="_blank" rel="noopener">「国土数値情報（行政区域データ）」（国土交通省）</a>を加工して作成';
+
+/** 町丁・字の区域（geolonia/e-stat-boundary-2020）の出典。 */
+export const E_STAT_ATTRIBUTION =
+  '<a href="https://www.e-stat.go.jp/" target="_blank" rel="noopener">「令和2年国勢調査 小地域（町丁・字等別）境界データ」（政府統計の総合窓口(e-Stat)）</a>を加工して作成';
+
+const removeArea = (map: GeoloniaMap): void => {
+  for (const id of [LINE_ID, FILL_ID]) {
+    if (map.getLayer(id)) map.removeLayer(id);
+  }
+  if (map.getSource(SOURCE_ID)) map.removeSource(SOURCE_ID);
+};
+
+/**
+ * 範囲を、その出典を付けて描く。範囲が無い（空）なら、描いたものと出典表示を消す。
+ * 出典は source の `attribution` で出すので、出典が変わったら source を作り直す。
+ */
 export const drawArea = async (
   map: GeoloniaMap,
-  fc: FeatureCollection<Polygon> = EMPTY,
+  fc?: FeatureCollection<Polygon>,
+  attribution?: string,
   color = '#1e6ec8',
 ): Promise<void> => {
   await whenStyleReady(map);
   const source = map.getSource(SOURCE_ID) as
-    { setData?: (d: unknown) => void } | undefined;
-  if (source?.setData) {
+    { setData?: (d: unknown) => void; attribution?: string } | undefined;
+  if (!fc || fc.features.length === 0) {
+    removeArea(map);
+    return;
+  }
+  if (source?.setData && source.attribution === attribution) {
     source.setData(fc);
     return;
   }
-  map.addSource(SOURCE_ID, { type: 'geojson', data: fc });
+  removeArea(map);
+  map.addSource(SOURCE_ID, { type: 'geojson', data: fc, attribution });
   map.addLayer({
     id: FILL_ID,
     type: 'fill',

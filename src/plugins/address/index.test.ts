@@ -50,6 +50,7 @@ Object.assign(window, {
   geolonia: { registerPlugin, Marker: FakeMarker, Popup: FakePopup },
 });
 const { placeByAddress, addressPlugin } = await import('./index');
+const { E_STAT_ATTRIBUTION } = await import('./area');
 // beforeEach の restoreAllMocks で消える前に、読み込み時の呼び出しを控える。
 const registeredAtLoad = registerPlugin.mock.calls.map(([plugin]) => plugin);
 
@@ -64,6 +65,9 @@ const makeMap = () => {
     getSource: () => undefined,
     addSource: vi.fn(),
     addLayer: vi.fn(),
+    getLayer: () => undefined,
+    removeLayer: vi.fn(),
+    removeSource: vi.fn(),
     getCanvasContainer: () => canvasContainer,
     once: vi.fn((event: string, cb: () => void) => {
       if (event === 'remove') onRemove = cb;
@@ -260,6 +264,7 @@ describe('placeByAddress', () => {
     expect(addSource.mock.calls[0][1]).toEqual({
       type: 'geojson',
       data: { type: 'FeatureCollection', features: [ueno] },
+      attribution: E_STAT_ATTRIBUTION,
     });
     expect(markers).toHaveLength(1);
   });
@@ -327,6 +332,7 @@ describe('placeByAddress', () => {
     expect(addSource.mock.calls[0][1]).toEqual({
       type: 'geojson',
       data: { type: 'FeatureCollection', features: [yanaka] },
+      attribution: E_STAT_ATTRIBUTION,
     });
     // 位置（上野公園の区域の中）は塗った谷中の外なので、ピンは谷中の内側に立てる
     const [x, y] = markers[0].lngLat!;
@@ -383,6 +389,7 @@ describe('placeByAddress', () => {
     expect(addSource.mock.calls[0][1]).toEqual({
       type: 'geojson',
       data: { type: 'FeatureCollection', features: [yokooka] },
+      attribution: E_STAT_ATTRIBUTION,
     });
     // 位置は市区町村の代表点なので、ピンは横岡の区域の内側に立てる
     const [x, y] = markers[0].lngLat!;
