@@ -212,15 +212,25 @@ When the map has no center (`data-lat` and `data-lng`), no `data-geojson` and no
 <script src="https://cdn.geolonia.com/embed/v6/plugins/address.js"></script>
 ```
 
-The plugin reads the address with [`@geolonia/normalize-japanese-addresses`](https://github.com/geolonia/normalize-japanese-addresses) (about 22 KB gzipped, bundled into the plugin). The library fetches the address data of the prefecture and city (and of the town, for a street address) from `https://japanese-addresses-v2.geoloniamaps.com` and matches the rest in the browser, so only the names of the prefecture, city and town appear in the request URLs. If your page sets a Content Security Policy, allow that host in `connect-src`.
+The plugin reads the address with [`@geolonia/normalize-japanese-addresses`](https://github.com/geolonia/normalize-japanese-addresses) (about 22 KB gzipped, bundled into the plugin). The library fetches the address data of the prefecture and city (and of the town, for a street address) from `https://japanese-addresses-v2.geoloniamaps.com` and matches the rest in the browser, so only the names of the prefecture, city and town appear in the request URLs. The plugin also fetches the areas it paints from `https://cdn.geolonia.com` (see **Areas** below). If your page sets a Content Security Policy, allow both hosts in `connect-src`.
 
 How it behaves:
 
-- **View**: the map jumps to the address without animation, at a zoom that fits how precisely the address was read: prefecture 9, city 12, town or block 15, street address 18. `data-zoom` wins when it is set to a number. Bearing and pitch are kept.
+- **Areas**: the plugin paints the area the address was read down to, and fits the map to it:
+
+  | Read down to | Area | Data |
+  | --- | --- | --- |
+  | Prefecture | the prefecture | [geolonia/japanese-admins](https://github.com/geolonia/japanese-admins) (国土数値情報 行政区域データ) |
+  | City | the city | the same |
+  | Town | the town (町丁・字) | [geolonia/e-stat-boundary-2020](https://github.com/geolonia/e-stat-boundary-2020) (e-Stat 令和2年国勢調査 小地域境界データ) |
+
+  The town area is the one with the same name as the town in that city, or, when no area has that name, the one that contains the position. While an area is painted, the map's attribution shows the credit of its data. When a town area cannot be found or loaded, the city area is painted instead; when no area file can be loaded, nothing is painted. In both cases the map still moves, and the marker is placed as usual.
+- **View**: the map jumps to the address without animation, and fits the painted area of the level the address was read down to. Otherwise (for example, a town whose own area was not found, so the city area is painted), it uses a zoom that fits how precisely the address was read: prefecture 9, city 12, town or block 15, street address 18. A street address is shown at zoom 18 inside its town area. `data-zoom` wins when it is set to a number. Bearing and pitch are kept.
+- **Changing `data-address`**: setting a new value moves the map and the area with an animation. Setting an empty value removes the marker and the area. It also zooms out to the whole of Japan, but only if an address has moved the map before; a map whose address was never found stays where it is.
 - **First paint**: the map picture is hidden while the address is being looked up, so, with the usual load order, the default view does not flash. If the plugin is loaded late (for example with `async`), the default view may be drawn for a moment before it is hidden. It is shown again on success and on failure.
-- **Marker and popup**: the same as with `data-lat` / `data-lng`. `data-marker`, `data-marker-color`, `data-custom-marker`, `data-custom-marker-offset`, `data-open-popup`, and the HTML inside the container (the popup body) all work.
+- **Marker and popup**: a marker is placed only when the address was read down to a town or finer; for a prefecture or a city, the painted area shows the place instead. The marker and popup work the same as with `data-lat` / `data-lng`. When the position is the town's representative point and it lies outside the painted town area (the two come from different sources and can disagree, for example along rivers), the marker is placed inside the area instead. `data-marker`, `data-marker-color`, `data-custom-marker`, `data-custom-marker-offset`, `data-open-popup`, and the HTML inside the container (the popup body) all work.
 - **Both `data-lat`/`data-lng` and `data-address`**: when both `data-lat` and `data-lng` are set, the coordinates win and `data-address` is ignored. If only one of them is set, the address is used.
-- **Failure**: when the address is not found or the address data does not answer within 10 seconds, the map stays at its default view with no marker, and `[Geolonia] data-address: ...` is logged with `console.error`. The result is also written to the container as `data-address-status`: `ok`, `not-found` or `error`.
+- **Failure**: when the address is not found or the address data does not answer within 10 seconds, the map stays at its default view with no marker, and `[Geolonia] data-address: ...` is logged with `console.error`. The result is also written to the container as `data-address-status`: `ok`, `not-found` or `error`. When a later value of `data-address` fails, the area and marker of the previous address stay as they were.
 - **Load order**: the plugin has to be registered before `DOMContentLoaded`. A plain `<script>` or `defer` works. With `async`, a map that has already been created does not run the plugin.
 - **Not combined with `data-geojson`, `data-mask` or `data-simple-vector`**: those fit the view to their own extent, and whichever finishes later decides the view.
 

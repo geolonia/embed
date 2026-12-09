@@ -9,6 +9,7 @@ class FakeMarker {
   lngLat?: [number, number];
   popup?: FakePopup;
   toggled = false;
+  removed = false;
   el = document.createElement('div');
   constructor(options: Record<string, unknown>) {
     this.options = options;
@@ -31,6 +32,11 @@ class FakeMarker {
   getElement() {
     return this.el;
   }
+  remove() {
+    this.removed = true;
+    // MapLibre の Marker.remove() は、マーカーの要素を DOM から外す
+    (this.options.element as HTMLElement | undefined)?.remove();
+  }
 }
 class FakePopup {
   html = '';
@@ -46,6 +52,7 @@ Object.assign(window, {
   geolonia: { registerPlugin, Marker: FakeMarker, Popup: FakePopup },
 });
 const { placeByAddress, addressPlugin } = await import('./index');
+const { E_STAT_ATTRIBUTION } = await import('./area');
 // beforeEach の restoreAllMocks で消える前に、読み込み時の呼び出しを控える。
 const registeredAtLoad = registerPlugin.mock.calls.map(([plugin]) => plugin);
 
@@ -54,14 +61,26 @@ const makeMap = () => {
   let onRemove: (() => void) | undefined;
   const map = {
     jumpTo: vi.fn(),
+    easeTo: vi.fn(),
+    getBearing: () => 45,
+    fitBounds: vi.fn(),
+    isStyleLoaded: () => true,
+    getSource: () => undefined,
+    addSource: vi.fn(),
+    addLayer: vi.fn(),
+    getLayer: () => undefined,
+    removeLayer: vi.fn(),
+    removeSource: vi.fn(),
     getCanvasContainer: () => canvasContainer,
-    once: vi.fn((_: string, cb: () => void) => {
-      onRemove = cb;
+    once: vi.fn((event: string, cb: () => void) => {
+      if (event === 'remove') onRemove = cb;
     }),
   };
   return {
     map: map as unknown as GeoloniaMap,
     jumpTo: map.jumpTo,
+    fitBounds: map.fitBounds,
+    addSource: map.addSource,
     canvasContainer,
     remove: () => onRemove?.(),
   };
@@ -81,7 +100,9 @@ const atts = (extra: Record<string, string> = {}) =>
   }) as unknown as EmbedAttributes;
 
 const found = (level = 3): typeof Geocode =>
-  vi.fn().mockResolvedValue({ center: [139.77, 35.71], level });
+  vi
+    .fn()
+    .mockResolvedValue({ center: [139.77, 35.71], level, matchedLevel: level });
 
 beforeEach(() => {
   markers.length = 0;
@@ -89,6 +110,43 @@ beforeEach(() => {
 });
 
 describe('placeByAddress', () => {
+  it('最初の住所を調べている間に data-address を空にしても、地図の絵を隠したままにしない', async () => {
+    const { map, canvasContainer } = makeMap();
+    const target = makeTarget({ address: '東京都台東区上野公園' });
+    let release!: () => void;
+    const slow = vi.fn(
+      () =>
+        new Promise((resolve) => {
+          release = () =>
+            resolve({ center: [139.77, 35.71], level: 3, matchedLevel: 3 });
+        }),
+    ) as unknown as typeof Geocode;
+    const first = placeByAddress(map, target, atts(), slow);
+    expect(canvasContainer.style.visibility).toBe('hidden');
+    target.dataset.address = '';
+    await placeByAddress(map, target, atts(), slow);
+    expect(canvasContainer.style.visibility).toBe('');
+    release();
+    await first;
+    expect(canvasContainer.style.visibility).toBe('');
+  });
+
+  it('住所が見つからなかった地図は、data-address を空にしても日本全体へ動かさない', async () => {
+    const { map, fitBounds } = makeMap();
+    const target = makeTarget({ address: 'あいうえお' });
+    const notFound = vi
+      .fn()
+      .mockRejectedValue(
+        Object.assign(new Error('no result'), { code: 'ZERO_RESULTS' }),
+      ) as unknown as typeof Geocode;
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    await placeByAddress(map, target, atts(), notFound);
+    expect(target.dataset.addressStatus).toBe('not-found');
+    target.dataset.address = '';
+    await placeByAddress(map, target, atts(), notFound);
+    expect(fitBounds).not.toHaveBeenCalled();
+  });
+
   it('住所の位置へ level に合うズームで動き、マーカーを立てる', async () => {
     const { map, jumpTo } = makeMap();
     const target = makeTarget({ address: '東京都台東区上野公園' });
@@ -157,6 +215,308 @@ describe('placeByAddress', () => {
     expect(jumpTo).not.toHaveBeenCalled();
   });
 
+  it('一度動いた地図は、data-address を空にすると日本全体に戻し、マーカーを外す', async () => {
+    const { map, fitBounds } = makeMap();
+    const target = makeTarget({ address: '東京都台東区上野公園' });
+    await placeByAddress(map, target, atts(), found(3));
+    expect(markers[0].removed).toBe(false);
+    target.dataset.address = '';
+    await placeByAddress(map, target, atts(), found(3));
+    expect(fitBounds).toHaveBeenCalledTimes(1);
+    expect(fitBounds.mock.calls[0][0]).toEqual([
+      [122.9, 24.0],
+      [149.0, 45.6],
+    ]);
+    expect(markers[0].removed).toBe(true);
+    expect(target.dataset.addressLevel).toBeUndefined();
+  });
+
+  it('町字まで分かったら、代表点を含む町丁・字の区域を塗ってそこに合わせ、マーカーを立てる', async () => {
+    const square = (x: number, y: number, s: number) => ({
+      type: 'Polygon',
+      coordinates: [
+        [
+          [x, y],
+          [x + s, y],
+          [x + s, y + s],
+          [x, y + s],
+          [x, y],
+        ],
+      ],
+    });
+    const city = {
+      type: 'FeatureCollection',
+      features: [
+        {
+          type: 'Feature',
+          properties: { name: '台東区' },
+          geometry: square(139.7, 35.6, 0.2),
+        },
+      ],
+    };
+    const ueno = {
+      type: 'Feature',
+      properties: { KEY_CODE: '131060230', S_NAME: '上野公園', HCODE: '8101' },
+      geometry: square(139.76, 35.7, 0.02),
+    };
+    const towns = {
+      type: 'FeatureCollection',
+      features: [
+        {
+          type: 'Feature',
+          properties: { KEY_CODE: '131060290', S_NAME: '谷中', HCODE: '8101' },
+          geometry: square(139.74, 35.7, 0.02),
+        },
+        ueno,
+      ],
+    };
+    vi.spyOn(globalThis, 'fetch').mockImplementation((url) =>
+      Promise.resolve(
+        new Response(
+          JSON.stringify(
+            String(url).includes('e-stat-boundary-2020') ? towns : city,
+          ),
+        ),
+      ),
+    );
+    const { map, fitBounds, addSource } = makeMap();
+    const resolve = vi.fn().mockResolvedValue({
+      center: [139.77, 35.71],
+      level: 3,
+      matchedLevel: 3,
+      prefCode: '13',
+      adminCode: '13106',
+    });
+    await placeByAddress(
+      map,
+      makeTarget({ address: '東京都台東区上野公園' }),
+      atts(),
+      resolve,
+    );
+    await Promise.resolve();
+    const round = (n: number) => Math.round(n * 1e6) / 1e6;
+    expect(
+      (fitBounds.mock.calls[0][0] as number[][]).map((p) => p.map(round)),
+    ).toEqual([
+      [139.76, 35.7],
+      [139.78, 35.72],
+    ]);
+    expect(addSource.mock.calls[0][1]).toEqual({
+      type: 'geojson',
+      data: { type: 'FeatureCollection', features: [ueno] },
+      attribution: E_STAT_ATTRIBUTION,
+    });
+    expect(markers).toHaveLength(1);
+  });
+
+  it('町字と同じ名前の区域があれば、位置がほかの区域にあってもその区域を塗る', async () => {
+    const square = (x: number, y: number, s: number) => ({
+      type: 'Polygon',
+      coordinates: [
+        [
+          [x, y],
+          [x + s, y],
+          [x + s, y + s],
+          [x, y + s],
+          [x, y],
+        ],
+      ],
+    });
+    const yanaka = {
+      type: 'Feature',
+      properties: { KEY_CODE: '131060290', S_NAME: '谷中', HCODE: '8101' },
+      geometry: square(139.74, 35.7, 0.02),
+    };
+    const towns = {
+      type: 'FeatureCollection',
+      features: [
+        yanaka,
+        {
+          type: 'Feature',
+          properties: {
+            KEY_CODE: '131060230',
+            S_NAME: '上野公園',
+            HCODE: '8101',
+          },
+          geometry: square(139.76, 35.7, 0.02),
+        },
+      ],
+    };
+    vi.spyOn(globalThis, 'fetch').mockImplementation((url) =>
+      Promise.resolve(
+        new Response(
+          JSON.stringify(
+            String(url).includes('e-stat-boundary-2020')
+              ? towns
+              : { type: 'FeatureCollection', features: [] },
+          ),
+        ),
+      ),
+    );
+    const { map, addSource } = makeMap();
+    const resolve = vi.fn().mockResolvedValue({
+      center: [139.77, 35.71],
+      level: 3,
+      matchedLevel: 3,
+      prefCode: '13',
+      adminCode: '13106',
+      town: { oaza_cho: '谷中' },
+    });
+    await placeByAddress(
+      map,
+      makeTarget({ address: '東京都台東区谷中' }),
+      atts(),
+      resolve,
+    );
+    await Promise.resolve();
+    expect(addSource.mock.calls[0][1]).toEqual({
+      type: 'geojson',
+      data: { type: 'FeatureCollection', features: [yanaka] },
+      attribution: E_STAT_ATTRIBUTION,
+    });
+    // 位置（上野公園の区域の中）は塗った谷中の外なので、ピンは谷中の内側に立てる
+    const [x, y] = markers[0].lngLat!;
+    expect(x).toBeGreaterThan(139.74);
+    expect(x).toBeLessThan(139.76);
+    expect(y).toBeGreaterThan(35.7);
+    expect(y).toBeLessThan(35.72);
+  });
+
+  it('位置が市区町村の代表点でも、町字の名前が分かれば同じ名前の区域を塗る', async () => {
+    const yokooka = {
+      type: 'Feature',
+      properties: { KEY_CODE: '052140010', S_NAME: '横岡', HCODE: '8101' },
+      geometry: {
+        type: 'Polygon',
+        coordinates: [
+          [
+            [139.9, 39.1],
+            [139.92, 39.1],
+            [139.92, 39.12],
+            [139.9, 39.12],
+            [139.9, 39.1],
+          ],
+        ],
+      },
+    };
+    vi.spyOn(globalThis, 'fetch').mockImplementation((url) =>
+      Promise.resolve(
+        new Response(
+          JSON.stringify(
+            String(url).includes('e-stat-boundary-2020')
+              ? { type: 'FeatureCollection', features: [yokooka] }
+              : { type: 'FeatureCollection', features: [] },
+          ),
+        ),
+      ),
+    );
+    const { map, addSource } = makeMap();
+    const resolve = vi.fn().mockResolvedValue({
+      center: [139.97, 39.2],
+      level: 2,
+      matchedLevel: 3,
+      prefCode: '05',
+      adminCode: '05214',
+      town: { oaza_cho: '横岡' },
+    });
+    await placeByAddress(
+      map,
+      makeTarget({ address: '秋田県にかほ市横岡' }),
+      atts(),
+      resolve,
+    );
+    await Promise.resolve();
+    expect(addSource.mock.calls[0][1]).toEqual({
+      type: 'geojson',
+      data: { type: 'FeatureCollection', features: [yokooka] },
+      attribution: E_STAT_ATTRIBUTION,
+    });
+    // 位置は市区町村の代表点なので、ピンは横岡の区域の内側に立てる
+    const [x, y] = markers[0].lngLat!;
+    expect(x).toBeGreaterThan(139.9);
+    expect(x).toBeLessThan(139.92);
+    expect(y).toBeGreaterThan(39.1);
+    expect(y).toBeLessThan(39.12);
+  });
+
+  it('data-zoom があって位置で動かすときも、区域の内側に立てたピンを中心にする', async () => {
+    const yokooka = {
+      type: 'Feature',
+      properties: { KEY_CODE: '052140010', S_NAME: '横岡', HCODE: '8101' },
+      geometry: {
+        type: 'Polygon',
+        coordinates: [
+          [
+            [139.9, 39.1],
+            [139.92, 39.1],
+            [139.92, 39.12],
+            [139.9, 39.12],
+            [139.9, 39.1],
+          ],
+        ],
+      },
+    };
+    vi.spyOn(globalThis, 'fetch').mockImplementation((url) =>
+      Promise.resolve(
+        new Response(
+          JSON.stringify(
+            String(url).includes('e-stat-boundary-2020')
+              ? { type: 'FeatureCollection', features: [yokooka] }
+              : { type: 'FeatureCollection', features: [] },
+          ),
+        ),
+      ),
+    );
+    const { map, jumpTo } = makeMap();
+    const resolve = vi.fn().mockResolvedValue({
+      center: [139.97, 39.2],
+      level: 2,
+      matchedLevel: 3,
+      prefCode: '05',
+      adminCode: '05214',
+      town: { oaza_cho: '横岡' },
+    });
+    await placeByAddress(
+      map,
+      makeTarget({ address: '秋田県にかほ市横岡', zoom: '15' }),
+      atts(),
+      resolve,
+    );
+    await Promise.resolve();
+    const { center, zoom } = jumpTo.mock.calls[0][0] as {
+      center: [number, number];
+      zoom: number;
+    };
+    expect(zoom).toBe(15);
+    expect(center).toEqual(markers[0].lngLat);
+    expect(center[0]).toBeGreaterThan(139.9);
+    expect(center[0]).toBeLessThan(139.92);
+  });
+
+  it('町字が分かっても、名前が無く位置が市区町村の代表点なら、町丁・字の区域を探さない', async () => {
+    const fetch = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValue(
+        new Response('{"type":"FeatureCollection","features":[]}'),
+      );
+    const { map } = makeMap();
+    const resolve = vi.fn().mockResolvedValue({
+      center: [139.97, 39.2],
+      level: 2,
+      matchedLevel: 3,
+      prefCode: '05',
+      adminCode: '05214',
+    });
+    await placeByAddress(
+      map,
+      makeTarget({ address: '秋田県にかほ市横岡' }),
+      atts(),
+      resolve,
+    );
+    const urls = fetch.mock.calls.map(([u]) => String(u));
+    expect(urls.some((u) => u.includes('e-stat-boundary-2020'))).toBe(false);
+  });
+
   it('data-marker が on 以外ならマーカーを立てないが、動きはする', async () => {
     const { map, jumpTo } = makeMap();
     await placeByAddress(
@@ -210,6 +570,31 @@ describe('placeByAddress', () => {
     custom.remove();
   });
 
+  it('範囲に合わせるときも、今の方位を保つ', async () => {
+    const { map, fitBounds } = makeMap();
+    const target = makeTarget({ address: '東京都台東区上野公園' });
+    await placeByAddress(map, target, atts(), found(3));
+    target.dataset.address = '';
+    await placeByAddress(map, target, atts(), found(3));
+    expect(fitBounds.mock.calls[0][1]).toMatchObject({ bearing: 45 });
+  });
+
+  it('住所を書き換えても、data-custom-marker の同じ要素をマーカーに使う', async () => {
+    const { map } = makeMap();
+    const custom = document.createElement('div');
+    custom.id = 'pin';
+    document.body.append(custom);
+    const target = makeTarget({ address: 'x' });
+    const a = atts({ customMarker: '#pin' });
+    await placeByAddress(map, target, a, found());
+    target.dataset.address = 'y';
+    await placeByAddress(map, target, a, found());
+    expect(markers).toHaveLength(2);
+    expect(markers[0].removed).toBe(true);
+    expect(markers[1].options.element).toBe(custom);
+    custom.remove();
+  });
+
   it('data-custom-marker の要素が無い、または不正なセレクタなら既定のマーカー', async () => {
     const { map } = makeMap();
     for (const customMarker of ['#nothing', '[[']) {
@@ -229,13 +614,11 @@ describe('placeByAddress', () => {
   it('見つからないときは地図もマーカーもそのままで、status は not-found', async () => {
     const { map, jumpTo } = makeMap();
     const error = vi.spyOn(console, 'error').mockImplementation(() => {});
-    const resolve: typeof Geocode = vi
-      .fn()
-      .mockRejectedValue(
-        Object.assign(new Error('no result for "x".'), {
-          code: 'ZERO_RESULTS',
-        }),
-      );
+    const resolve: typeof Geocode = vi.fn().mockRejectedValue(
+      Object.assign(new Error('no result for "x".'), {
+        code: 'ZERO_RESULTS',
+      }),
+    );
     const target = makeTarget({ address: 'x' });
     await placeByAddress(map, target, atts(), resolve);
     expect(jumpTo).not.toHaveBeenCalled();
@@ -280,7 +663,7 @@ describe('placeByAddress', () => {
     const target = makeTarget({ address: 'x' });
     const resolve: typeof Geocode = async () => {
       remove();
-      return { center: [139.77, 35.71], level: 3 };
+      return { center: [139.77, 35.71], level: 3, matchedLevel: 3 };
     };
     await placeByAddress(map, target, atts(), resolve);
     expect(jumpTo).not.toHaveBeenCalled();

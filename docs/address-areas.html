@@ -1,0 +1,40 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="UTF-8">
+  <link rel="stylesheet" href="./style.css">
+  <meta name="viewport" content="initial-scale=1,maximum-scale=1,user-scalable=no" />
+  <title>@geolonia/embed - data-address areas</title>
+  <style>
+    #search { width: 100%; max-width: 640px; font-size: 18px; padding: 8px; box-sizing: border-box; }
+    #map { width: 100%; max-width: 640px; height: 420px; margin-top: 8px; }
+    #state { font: 13px monospace; color: #555; margin-top: 4px; }
+  </style>
+</head>
+<body>
+  <div class="example">
+    <h2>data-address: 入力に合わせて範囲を塗る</h2>
+    <input id="search" type="search" value="東京都" placeholder="住所を入力（例: 東京都台東区上野公園）" autocomplete="off">
+    <div id="state"></div>
+    <div id="map" class="geolonia" data-lazy-loading="off" data-address="東京都"></div>
+  </div>
+
+  <script src="./embed?geolonia-api-key=YOUR-API-KEY"></script>
+  <script src="./plugins/address.js"></script>
+  <script>
+    const input = document.getElementById('search');
+    const map = document.getElementById('map');
+    const state = document.getElementById('state');
+    const LEVEL = { 1: '都道府県', 2: '市区町村', 3: '町字', 8: '番地' };
+    let timer;
+    input.addEventListener('input', () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => { map.dataset.address = input.value; }, 250);
+    });
+    new MutationObserver(() => {
+      const level = map.dataset.addressLevel;
+      state.textContent = `status=${map.dataset.addressStatus || '-'} level=${level || '-'} (${LEVEL[level] || '-'})`;
+    }).observe(map, { attributes: true, attributeFilter: ['data-address-status', 'data-address-level'] });
+  </script>
+</body>
+</html>

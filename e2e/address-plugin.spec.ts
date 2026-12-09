@@ -23,6 +23,37 @@ const mockAddressApi = async (page: Page) => {
   );
 };
 
+// 範囲のファイル (cdn.geolonia.com の japanese-admins と e-stat-boundary-2020)。
+// 台東区 (13106) の市区町村の範囲と町丁・字の区域だけを返し、ほかは 404 にする。
+const mockAreas = async (page: Page) => {
+  await page.route(/cdn\.geolonia\.com\/japanese-admins\/13\/13106\.json/, (route) =>
+    route.fulfill({ status: 200, contentType: 'application/json', body: fixture('admins-13106.json') }),
+  );
+  await page.route(/cdn\.geolonia\.com\/e-stat-boundary-2020\/13\/13106\.json/, (route) =>
+    route.fulfill({ status: 200, contentType: 'application/json', body: fixture('e-stat-13106.json') }),
+  );
+};
+
+const failAreas = async (page: Page) => {
+  await page.route(/cdn\.geolonia\.com\/(japanese-admins|e-stat-boundary-2020)\//, (route) =>
+    route.fulfill({ status: 404, body: '' }),
+  );
+};
+
+/** 地図に描いた範囲の source の、Feature の名前と出典。 */
+const drawnArea = async (page: Page, id: string) => {
+  const handle = await page.waitForFunction((sel) => {
+    const map = (document.querySelector(sel) as unknown as { geoloniaMap?: unknown })?.geoloniaMap as
+      | { getSource: (id: string) => { _data?: unknown; serialize: () => { data: { features: { properties: { S_NAME?: string } }[] }; attribution?: string } } | undefined }
+      | undefined;
+    const src = map?.getSource('geolonia-address-area');
+    if (!src) return undefined;
+    const { data, attribution } = src.serialize();
+    return { names: [...new Set(data.features.map((f) => f.properties.S_NAME))], attribution };
+  }, `#${id}`);
+  return handle.jsonValue();
+};
+
 // 上野公園（level 3 の代表点）
 const UENO_PARK = { lng: 139.773549, lat: 35.715329 };
 
@@ -39,10 +70,53 @@ test.describe('data-address プラグイン', () => {
   test.beforeEach(async ({ page }) => {
     await mockGeoloniaTiles(page);
     await mockAddressApi(page);
-    await page.goto(`${TEST_URL}/address.html`);
   });
 
-  test('住所の位置へ動き、町字の細かさのズームでマーカーが立つ', async ({ page }) => {
+  test('町字まで分かれば、町丁・字の区域を塗って出典を出し、マーカーを立てる', async ({ page }) => {
+    await mockAreas(page);
+    await page.goto(`${TEST_URL}/address.html`);
+    await status(page, 'map-address');
+    const area = await drawnArea(page, 'map-address');
+    expect(area?.names).toEqual(['上野公園']);
+    expect(area?.attribution).toContain('e-Stat');
+    await expect(page.locator('#map-address .maplibregl-ctrl-attrib')).toContainText('e-Stat');
+    expect(await markerCount(page, 'map-address')).toBe(1);
+  });
+
+  test('data-address を続けて書き換えても、最後の住所の範囲と出典が残る', async ({ page }) => {
+    await mockAreas(page);
+    await page.goto(`${TEST_URL}/address.html`);
+    await status(page, 'map-address');
+    const write = (address: string) =>
+      page.evaluate((v) => {
+        (document.querySelector('#map-address') as HTMLElement).dataset.address = v;
+      }, address);
+    // 段階と出典の両方が期待どおりになるまで待つ。直前の状態と違う出典を待つので、書き換えが無視されれば時間切れで落ちる。
+    const settled = async (level: string, source: string) => {
+      await expect.poll(() => page.locator('#map-address').getAttribute('data-address-level')).toBe(level);
+      await expect.poll(async () => (await drawnArea(page, 'map-address'))?.attribution ?? '').toContain(source);
+      return drawnArea(page, 'map-address');
+    };
+
+    // 初期表示は上野公園（町丁・字）なので、まず市区町村の状態にする。
+    await write('東京都台東区');
+    await settled('2', '国土数値情報');
+
+    // 市区町村の状態から、続けて書き換える。前の住所は今と同じ市区町村で、最後の住所だけが町丁・字。
+    await write('東京都台東区');
+    await write('東京都台東区上野公園');
+    const town = await settled('3', 'e-Stat');
+    expect(town?.names).toEqual(['上野公園']);
+
+    // 町丁・字の状態から、続けて書き換える。最後の住所だけが市区町村。
+    await write('東京都台東区上野公園');
+    await write('東京都台東区');
+    await settled('2', '国土数値情報');
+  });
+
+  test('範囲のファイルを取れなくても、住所の位置へ動き、町字の細かさのズームでマーカーが立つ', async ({ page }) => {
+    await failAreas(page);
+    await page.goto(`${TEST_URL}/address.html`);
     await status(page, 'map-address');
     await waitForStyleLoad(page, '#map-address');
     const center = await getCenter(page, '#map-address');
@@ -57,11 +131,15 @@ test.describe('data-address プラグイン', () => {
   });
 
   test('data-zoom が指定されていれば、位置の細かさより優先する', async ({ page }) => {
+    await failAreas(page);
+    await page.goto(`${TEST_URL}/address.html`);
     await status(page, 'map-zoom');
     expect(await getZoom(page, '#map-zoom')).toBeCloseTo(10, 1);
   });
 
   test('data-marker="off" ではマーカーを立てない', async ({ page }) => {
+    await failAreas(page);
+    await page.goto(`${TEST_URL}/address.html`);
     await status(page, 'map-no-marker');
     const center = await getCenter(page, '#map-no-marker');
     expect(center.lng).toBeCloseTo(UENO_PARK.lng, 4);
@@ -69,6 +147,8 @@ test.describe('data-address プラグイン', () => {
   });
 
   test('data-lat と data-lng があるときは住所を使わない', async ({ page }) => {
+    await failAreas(page);
+    await page.goto(`${TEST_URL}/address.html`);
     await waitForStyleLoad(page, '#map-latlng');
     await expect(page.locator('#map-latlng .maplibregl-marker')).toHaveCount(1);
     const center = await getCenter(page, '#map-latlng');
@@ -78,6 +158,8 @@ test.describe('data-address プラグイン', () => {
   });
 
   test('見つからない住所でも地図は壊れず、マーカーも立たない', async ({ page }) => {
+    await failAreas(page);
+    await page.goto(`${TEST_URL}/address.html`);
     await expect.poll(() =>
       page.locator('#map-not-found').getAttribute('data-address-status'),
     ).toBe('not-found');

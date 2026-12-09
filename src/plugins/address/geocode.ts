@@ -34,6 +34,21 @@ export type GeocodeResult = {
    * 8 住居表示住所・地番の代表点。
    */
   level: number;
+  /**
+   * 住所をどこまで読み取れたか（NJA の `level`）。1 都道府県、2 市区町村、3 町字、
+   * 8 住居表示住所・地番。`level`（位置の正確さ）とは別で、例えば「東京都台東区上野」は
+   * 町字まで読めず `matchedLevel` が 2 になる。
+   */
+  matchedLevel: number;
+  /** 都道府県コード（2 桁、例 `13`）。都道府県まで読めなければ無い。 */
+  prefCode?: string;
+  /** 行政区域コード（5 桁、例 `13106`）。市区町村まで読めなければ無い。 */
+  adminCode?: string;
+  /**
+   * 町字の名前（住所データの大字・町、丁目、小字）。町字まで読めなければ無い。
+   * 町丁・字の区域を名前で探すのに使う。
+   */
+  town?: { oaza_cho?: string; chome?: string; koaza?: string };
 };
 
 type Point = NonNullable<NormalizeResult['point']>;
@@ -118,5 +133,21 @@ export const geocode = async (address: string): Promise<GeocodeResult> => {
       'ERROR',
     );
   }
-  return { center: [point.lng, point.lat], level: point.level };
+  // 全国地方公共団体コード（6 桁、先頭 0 は数値で落ちる）から、都道府県コードと、
+  // 検査数字を除いた 5 桁の行政区域コードを作る。
+  const lgCode = (n: number | undefined) =>
+    typeof n === 'number' ? String(n).padStart(6, '0') : undefined;
+  const pref = lgCode(r.metadata?.prefecture?.code);
+  const city = r.city ? lgCode(r.metadata?.city?.code) : undefined;
+  const ma = r.metadata?.machiAza;
+  return {
+    center: [point.lng, point.lat],
+    level: point.level,
+    matchedLevel: r.level,
+    prefCode: pref?.slice(0, 2),
+    adminCode: city?.slice(0, 5),
+    town: ma
+      ? { oaza_cho: ma.oaza_cho, chome: ma.chome, koaza: ma.koaza }
+      : undefined,
+  };
 };
