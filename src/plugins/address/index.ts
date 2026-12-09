@@ -14,6 +14,8 @@ import {
   fetchPref,
   fetchTowns,
   townFor,
+  inArea,
+  labelPoint,
   prefBounds,
   viewBounds,
   type Bounds,
@@ -177,6 +179,7 @@ export const placeByAddress = async (
     };
     let area;
     let bounds;
+    let pin = result.center;
     if (result.matchedLevel === 1 && result.prefCode) {
       // 都道府県: 範囲を描き、`view` に合わせる。ファイルが無ければ代表点からの近似に合わせる。
       const pref = await fetchPref(result.prefCode).catch(warn);
@@ -203,6 +206,12 @@ export const placeByAddress = async (
           )
         : undefined;
       area = town ?? city;
+      // 位置が町字の代表点（または市区町村の代表点）で、塗った町丁・字の区域の外にあるときは、
+      // ピンを区域の内側に立てる。代表点と e-Stat の区域は出典が違い、川沿いなどで食い違う。
+      // 住居表示・地番の位置 (level 8) は、区域の外でもそのまま使う。
+      if (town && result.level < 8 && !inArea(town, result.center)) {
+        pin = labelPoint(town) ?? result.center;
+      }
       if (result.matchedLevel === 2 && city) bounds = areaBounds(city);
       if (result.matchedLevel === 3 && town) bounds = areaBounds(town);
     }
@@ -213,7 +222,7 @@ export const placeByAddress = async (
     void drawArea(map, area);
     moveTo(map, target, result, bounds, !first);
     if (result.matchedLevel >= 3) {
-      placement.marker = addMarker(map, target, atts, result.center);
+      placement.marker = addMarker(map, target, atts, pin);
     }
     target.dataset.addressLevel = String(result.matchedLevel);
     status = 'ok';

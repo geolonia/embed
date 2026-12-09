@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import type { Feature, FeatureCollection, Polygon } from 'geojson';
-import { townFor } from './area';
+import { inArea, labelPoint, townFor } from './area';
 
 type Props = { KEY_CODE: string; S_NAME: string | null; HCODE: string };
 
@@ -188,5 +188,53 @@ describe('townFor', () => {
       square(0, 0, 1, { KEY_CODE: '13364001001', S_NAME: '', HCODE: '8101' }),
     );
     expect(townFor(towns, {})).toBeUndefined();
+  });
+});
+
+describe('labelPoint', () => {
+  it('区域の内側の点を返す（凹んだ形でも外に出ない）', () => {
+    // L 字形: 右上が欠けている
+    const l = {
+      type: 'Feature' as const,
+      properties: ueno,
+      geometry: {
+        type: 'Polygon' as const,
+        coordinates: [
+          [
+            [0, 0],
+            [2, 0],
+            [2, 1],
+            [1, 1],
+            [1, 2],
+            [0, 2],
+            [0, 0],
+          ],
+        ],
+      },
+    };
+    const p = labelPoint(fc(l));
+    expect(p).toBeDefined();
+    expect(inArea(fc(l), p!)).toBe(true);
+  });
+
+  it('飛び地があれば、いちばん大きい Polygon の内側の点を返す', () => {
+    const towns = fc(square(0, 0, 1, ueno), square(5, 5, 3, ueno));
+    const p = labelPoint(towns)!;
+    expect(p[0]).toBeGreaterThan(5);
+    expect(p[1]).toBeGreaterThan(5);
+  });
+
+  it('空なら undefined', () => {
+    expect(labelPoint(fc())).toBeUndefined();
+  });
+});
+
+describe('inArea', () => {
+  it('どれかの Polygon に入っていれば true、穴の中なら false', () => {
+    const towns = fc(square(0, 0, 3, ueno, [1, 1, 1]), square(5, 5, 1, ueno));
+    expect(inArea(towns, [0.5, 0.5])).toBe(true);
+    expect(inArea(towns, [5.5, 5.5])).toBe(true);
+    expect(inArea(towns, [1.5, 1.5])).toBe(false);
+    expect(inArea(towns, [4, 4])).toBe(false);
   });
 });

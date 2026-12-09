@@ -328,6 +328,12 @@ describe('placeByAddress', () => {
       type: 'geojson',
       data: { type: 'FeatureCollection', features: [yanaka] },
     });
+    // 位置（上野公園の区域の中）は塗った谷中の外なので、ピンは谷中の内側に立てる
+    const [x, y] = markers[0].lngLat!;
+    expect(x).toBeGreaterThan(139.74);
+    expect(x).toBeLessThan(139.76);
+    expect(y).toBeGreaterThan(35.7);
+    expect(y).toBeLessThan(35.72);
   });
 
   it('位置が市区町村の代表点でも、町字の名前が分かれば同じ名前の区域を塗る', async () => {
@@ -378,6 +384,12 @@ describe('placeByAddress', () => {
       type: 'geojson',
       data: { type: 'FeatureCollection', features: [yokooka] },
     });
+    // 位置は市区町村の代表点なので、ピンは横岡の区域の内側に立てる
+    const [x, y] = markers[0].lngLat!;
+    expect(x).toBeGreaterThan(139.9);
+    expect(x).toBeLessThan(139.92);
+    expect(y).toBeGreaterThan(39.1);
+    expect(y).toBeLessThan(39.12);
   });
 
   it('町字が分かっても、名前が無く位置が市区町村の代表点なら、町丁・字の区域を探さない', async () => {

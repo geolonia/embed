@@ -114,6 +114,94 @@ const inPolygon = (point: [number, number], polygon: Polygon): boolean => {
   return inRing(point, outer) && !holes.some((h) => inRing(point, h));
 };
 
+/** 区域（飛び地を含む）のどれかの Polygon に点が入っているか。 */
+export const inArea = (
+  fc: FeatureCollection<Polygon>,
+  point: [number, number],
+): boolean => fc.features.some((f) => inPolygon(point, f.geometry));
+
+/** リングの面積（向きは問わない）。 */
+const ringArea = (ring: number[][]): number => {
+  let a = 0;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    a += (ring[j][0] + ring[i][0]) * (ring[j][1] - ring[i][1]);
+  }
+  return Math.abs(a / 2);
+};
+
+/** 点から線分までの距離（経緯度のまま。内側の点どうしを比べるだけなので十分）。 */
+const segDist = (
+  [px, py]: [number, number],
+  [ax, ay]: number[],
+  [bx, by]: number[],
+): number => {
+  const dx = bx - ax;
+  const dy = by - ay;
+  const len = dx * dx + dy * dy;
+  const t = len
+    ? Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / len))
+    : 0;
+  return Math.hypot(px - (ax + t * dx), py - (ay + t * dy));
+};
+
+const edgeDist = (point: [number, number], polygon: Polygon): number => {
+  let d = Infinity;
+  for (const ring of polygon.coordinates) {
+    for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+      d = Math.min(d, segDist(point, ring[j], ring[i]));
+    }
+  }
+  return d;
+};
+
+/**
+ * ピンを立てる、区域の内側の点を返す。いちばん大きい Polygon の中で、縁から最も離れた点を
+ * 格子で探す（凹んだ形でも外に出ない）。区域が空なら undefined。
+ */
+export const labelPoint = (
+  fc: FeatureCollection<Polygon>,
+): [number, number] | undefined => {
+  const polygon = fc.features
+    .map((f) => f.geometry)
+    .sort((a, b) => ringArea(b.coordinates[0]) - ringArea(a.coordinates[0]))[0];
+  if (!polygon) return undefined;
+  const outer = polygon.coordinates[0] as [number, number][];
+  let [x0, y0, x1, y1] = [Infinity, Infinity, -Infinity, -Infinity];
+  for (const [x, y] of outer) {
+    x0 = Math.min(x0, x);
+    y0 = Math.min(y0, y);
+    x1 = Math.max(x1, x);
+    y1 = Math.max(y1, y);
+  }
+  const N = 32;
+  let best: [number, number] | undefined;
+  let bestD = -1;
+  // 粗い格子で探してから、いちばん良かった点のまわりを細かい格子で探す
+  for (let pass = 0; pass < 2; pass++) {
+    const [sx, sy, w, h] =
+      pass === 0 || !best
+        ? [x0, y0, x1 - x0, y1 - y0]
+        : [
+            best[0] - (x1 - x0) / N,
+            best[1] - (y1 - y0) / N,
+            (2 * (x1 - x0)) / N,
+            (2 * (y1 - y0)) / N,
+          ];
+    for (let i = 0; i <= N; i++) {
+      for (let j = 0; j <= N; j++) {
+        const p: [number, number] = [sx + (w * i) / N, sy + (h * j) / N];
+        if (!inPolygon(p, polygon)) continue;
+        const d = edgeDist(p, polygon);
+        if (d > bestD) {
+          bestD = d;
+          best = p;
+        }
+      }
+    }
+  }
+  return best ?? outer[0];
+};
+
 /** 町字の名前（NJA の `metadata.machiAza` の項目）。 */
 export type TownName = { oaza_cho?: string; chome?: string; koaza?: string };
 
