@@ -43,34 +43,40 @@ const watchRemoval = (map: GeoloniaMap) => {
  * `data-marker`、`data-marker-color`、`data-custom-marker`、`data-custom-marker-offset`、
  * `data-open-popup` と、コンテナの中の HTML（`data-popup-content`）を同じに扱う。
  */
+/** data-custom-marker の要素。無いか、セレクタが不正なら undefined（既定のマーカーにする）。 */
+const findCustomMarker = (atts: EmbedAttributes): HTMLElement | undefined => {
+  if (!atts.customMarker) return undefined;
+  try {
+    return (
+      document.querySelector<HTMLElement>(String(atts.customMarker)) ??
+      undefined
+    );
+  } catch {
+    return undefined;
+  }
+};
+
 const addMarker = (
   map: GeoloniaMap,
   target: HTMLElement,
   atts: EmbedAttributes,
   center: [number, number],
+  customElement?: HTMLElement,
 ) => {
   if (atts.marker !== 'on') return undefined;
   const { Marker, Popup } = window.geolonia;
   if (!Marker || !Popup) return undefined;
 
   let marker: InstanceType<typeof Marker> | undefined;
-  if (atts.customMarker) {
-    let customEl: HTMLElement | null = null;
-    try {
-      customEl = document.querySelector<HTMLElement>(String(atts.customMarker));
-    } catch {
-      // 不正なセレクタは、見つからなかったものとして既定のマーカーに戻す。
-    }
-    if (customEl) {
-      const [x, y] = String(atts.customMarkerOffset || '0, 0')
-        .split(',')
-        .map((n) => Number(n.trim()));
-      customEl.style.display = 'block';
-      marker = new Marker({
-        element: customEl,
-        offset: [x || 0, y || 0],
-      });
-    }
+  if (customElement) {
+    const [x, y] = String(atts.customMarkerOffset || '0, 0')
+      .split(',')
+      .map((n) => Number(n.trim()));
+    customElement.style.display = 'block';
+    marker = new Marker({
+      element: customElement,
+      offset: [x || 0, y || 0],
+    });
   }
   marker ??= new Marker({ color: String(atts.markerColor) });
   marker.setLngLat(center).addTo(map);
@@ -97,16 +103,23 @@ const moveTo = (
   map: GeoloniaMap,
   target: HTMLElement,
   result: GeocodeResult,
+  center: [number, number],
   bounds: Bounds | undefined,
   animate: boolean,
 ) => {
   const specified = Number.parseFloat(target.dataset.zoom ?? '');
   if (!Number.isFinite(specified) && bounds) {
-    map.fitBounds(bounds, { padding: 24, maxZoom: 15, animate });
+    // fitBounds は bearing を省くと北を上に戻すので、今の方位を渡す。
+    map.fitBounds(bounds, {
+      padding: 24,
+      maxZoom: 15,
+      animate,
+      bearing: map.getBearing(),
+    });
     return;
   }
   const camera = {
-    center: result.center,
+    center,
     zoom: Number.isFinite(specified) ? specified : zoomForLevel(result.level),
   };
   if (animate) map.easeTo(camera);
@@ -120,6 +133,8 @@ type Placement = {
   /** 何回目の解決か。古い解決の結果を捨てるのに使う。 */
   seq: number;
   marker?: Marker;
+  /** data-custom-marker で使った要素。マーカーを立て直すときに使い回す。 */
+  customEl?: HTMLElement;
   /** 最初の解決が済んだか。最初だけ地図の絵を隠し、アニメーションしない。 */
   shown: boolean;
 };
@@ -131,7 +146,7 @@ const placements = new WeakMap<HTMLElement, Placement>();
  *
  * - 都道府県までしか読めなければ、その都道府県の広さに合わせる。
  * - 市区町村まで読めれば、市区町村の範囲を描いて、範囲に合わせる。
- * - 町字より細かく読めれば、市区町村の範囲を描いたまま、位置にマーカーを立てる。
+ * - 町字より細かく読めれば、町丁・字の区域（無ければ市区町村の範囲）を描き、位置にマーカーを立てる。
  * - `data-lat` と `data-lng` の両方があるときは、そちらが優先で、何もしない。
  * - 最初の解決中は、既定の位置の地図が見えないよう、地図の絵を隠す。
  * - 失敗したら、地図はそのまま、コンソールにエラーを出す。結果は
@@ -159,7 +174,8 @@ export const placeByAddress = async (
     placement.marker = undefined;
     void drawArea(map);
     // 住所で一度動かした地図だけ戻す。最初から空なら、data-lat などで決めた位置のままにする。
-    if (placement.shown) map.fitBounds(JAPAN_BOUNDS, { padding: 24 });
+    if (placement.shown)
+      map.fitBounds(JAPAN_BOUNDS, { padding: 24, bearing: map.getBearing() });
     delete target.dataset.addressStatus;
     delete target.dataset.addressLevel;
     return;
@@ -226,9 +242,11 @@ export const placeByAddress = async (
     placement.marker?.remove();
     placement.marker = undefined;
     void drawArea(map, area, attribution);
-    moveTo(map, target, result, bounds, !first);
+    moveTo(map, target, result, pin, bounds, !first);
     if (result.matchedLevel >= 3) {
-      placement.marker = addMarker(map, target, atts, pin);
+      // 前のマーカーの remove() は要素を DOM から外すので、最初に見つけた要素を使い回す。
+      placement.customEl ??= findCustomMarker(atts);
+      placement.marker = addMarker(map, target, atts, pin, placement.customEl);
     }
     target.dataset.addressLevel = String(result.matchedLevel);
     status = 'ok';

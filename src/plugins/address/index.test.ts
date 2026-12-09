@@ -34,6 +34,8 @@ class FakeMarker {
   }
   remove() {
     this.removed = true;
+    // MapLibre の Marker.remove() は、マーカーの要素を DOM から外す
+    (this.options.element as HTMLElement | undefined)?.remove();
   }
 }
 class FakePopup {
@@ -60,6 +62,7 @@ const makeMap = () => {
   const map = {
     jumpTo: vi.fn(),
     easeTo: vi.fn(),
+    getBearing: () => 45,
     fitBounds: vi.fn(),
     isStyleLoaded: () => true,
     getSource: () => undefined,
@@ -436,6 +439,60 @@ describe('placeByAddress', () => {
     expect(y).toBeLessThan(39.12);
   });
 
+  it('data-zoom があって位置で動かすときも、区域の内側に立てたピンを中心にする', async () => {
+    const yokooka = {
+      type: 'Feature',
+      properties: { KEY_CODE: '052140010', S_NAME: '横岡', HCODE: '8101' },
+      geometry: {
+        type: 'Polygon',
+        coordinates: [
+          [
+            [139.9, 39.1],
+            [139.92, 39.1],
+            [139.92, 39.12],
+            [139.9, 39.12],
+            [139.9, 39.1],
+          ],
+        ],
+      },
+    };
+    vi.spyOn(globalThis, 'fetch').mockImplementation((url) =>
+      Promise.resolve(
+        new Response(
+          JSON.stringify(
+            String(url).includes('e-stat-boundary-2020')
+              ? { type: 'FeatureCollection', features: [yokooka] }
+              : { type: 'FeatureCollection', features: [] },
+          ),
+        ),
+      ),
+    );
+    const { map, jumpTo } = makeMap();
+    const resolve = vi.fn().mockResolvedValue({
+      center: [139.97, 39.2],
+      level: 2,
+      matchedLevel: 3,
+      prefCode: '05',
+      adminCode: '05214',
+      town: { oaza_cho: '横岡' },
+    });
+    await placeByAddress(
+      map,
+      makeTarget({ address: '秋田県にかほ市横岡', zoom: '15' }),
+      atts(),
+      resolve,
+    );
+    await Promise.resolve();
+    const { center, zoom } = jumpTo.mock.calls[0][0] as {
+      center: [number, number];
+      zoom: number;
+    };
+    expect(zoom).toBe(15);
+    expect(center).toEqual(markers[0].lngLat);
+    expect(center[0]).toBeGreaterThan(139.9);
+    expect(center[0]).toBeLessThan(139.92);
+  });
+
   it('町字が分かっても、名前が無く位置が市区町村の代表点なら、町丁・字の区域を探さない', async () => {
     const fetch = vi
       .spyOn(globalThis, 'fetch')
@@ -510,6 +567,31 @@ describe('placeByAddress', () => {
     );
     expect(markers[0].options).toEqual({ element: custom, offset: [3, -4] });
     expect(custom.style.display).toBe('block');
+    custom.remove();
+  });
+
+  it('範囲に合わせるときも、今の方位を保つ', async () => {
+    const { map, fitBounds } = makeMap();
+    const target = makeTarget({ address: '東京都台東区上野公園' });
+    await placeByAddress(map, target, atts(), found(3));
+    target.dataset.address = '';
+    await placeByAddress(map, target, atts(), found(3));
+    expect(fitBounds.mock.calls[0][1]).toMatchObject({ bearing: 45 });
+  });
+
+  it('住所を書き換えても、data-custom-marker の同じ要素をマーカーに使う', async () => {
+    const { map } = makeMap();
+    const custom = document.createElement('div');
+    custom.id = 'pin';
+    document.body.append(custom);
+    const target = makeTarget({ address: 'x' });
+    const a = atts({ customMarker: '#pin' });
+    await placeByAddress(map, target, a, found());
+    target.dataset.address = 'y';
+    await placeByAddress(map, target, a, found());
+    expect(markers).toHaveLength(2);
+    expect(markers[0].removed).toBe(true);
+    expect(markers[1].options.element).toBe(custom);
     custom.remove();
   });
 

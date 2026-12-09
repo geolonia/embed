@@ -5,6 +5,7 @@ import {
   ADMINS_ATTRIBUTION,
   E_STAT_ATTRIBUTION,
   drawArea,
+  getJson,
   inArea,
   labelPoint,
   townFor,
@@ -411,5 +412,33 @@ describe('drawArea の競合', () => {
     ready();
     await Promise.all([p1, p2]);
     expect(sources.size).toBe(0);
+  });
+});
+
+describe('getJson', () => {
+  it('本文を読み終えるまでに時間切れになったら reject する', async () => {
+    vi.useFakeTimers();
+    const fetchMock = vi.fn((_url: string, init?: { signal?: AbortSignal }) =>
+      Promise.resolve({
+        ok: true,
+        // 本文が届かない。中断されたら reject する。
+        json: () =>
+          new Promise((_resolve, reject) => {
+            init?.signal?.addEventListener('abort', () =>
+              reject(new Error('aborted')),
+            );
+          }),
+      }),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+    try {
+      const p = getJson('https://example.com/a.json', 1000);
+      const settled = expect(p).rejects.toThrow();
+      await vi.advanceTimersByTimeAsync(1000);
+      await settled;
+    } finally {
+      vi.unstubAllGlobals();
+      vi.useRealTimers();
+    }
   });
 });

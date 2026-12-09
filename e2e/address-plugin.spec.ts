@@ -91,23 +91,27 @@ test.describe('data-address プラグイン', () => {
       page.evaluate((v) => {
         (document.querySelector('#map-address') as HTMLElement).dataset.address = v;
       }, address);
-    const settled = async (level: string) => {
+    // 段階と出典の両方が期待どおりになるまで待つ。直前の状態と違う出典を待つので、書き換えが無視されれば時間切れで落ちる。
+    const settled = async (level: string, source: string) => {
       await expect.poll(() => page.locator('#map-address').getAttribute('data-address-level')).toBe(level);
-      // 描き終わるのを待つ
-      await page.waitForTimeout(500);
+      await expect.poll(async () => (await drawnArea(page, 'map-address'))?.attribution ?? '').toContain(source);
       return drawnArea(page, 'map-address');
     };
 
+    // 初期表示は上野公園（町丁・字）なので、まず市区町村の状態にする。
     await write('東京都台東区');
-    await write('東京都台東区上野公園');
-    const town = await settled('3');
-    expect(town?.names).toEqual(['上野公園']);
-    expect(town?.attribution).toContain('e-Stat');
+    await settled('2', '国土数値情報');
 
+    // 市区町村の状態から、続けて書き換える。前の住所は今と同じ市区町村で、最後の住所だけが町丁・字。
+    await write('東京都台東区');
+    await write('東京都台東区上野公園');
+    const town = await settled('3', 'e-Stat');
+    expect(town?.names).toEqual(['上野公園']);
+
+    // 町丁・字の状態から、続けて書き換える。最後の住所だけが市区町村。
     await write('東京都台東区上野公園');
     await write('東京都台東区');
-    const city = await settled('2');
-    expect(city?.attribution).toContain('国土数値情報');
+    await settled('2', '国土数値情報');
   });
 
   test('範囲のファイルを取れなくても、住所の位置へ動き、町字の細かさのズームでマーカーが立つ', async ({ page }) => {

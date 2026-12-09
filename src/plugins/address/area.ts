@@ -20,10 +20,32 @@ export type Bounds = [[number, number], [number, number]];
 
 const adminCache = new Map<string, Promise<FeatureCollection<Polygon>>>();
 
-const getJson = async <T>(url: string): Promise<T> => {
-  const res = await fetch(url);
-  if (!res.ok) throw new Error(`failed to load ${url} (HTTP ${res.status})`);
-  return (await res.json()) as T;
+/** 範囲のファイルを待つ時間。本文を読み終えるまでを含む。 */
+const FETCH_TIMEOUT_MS = 10_000;
+
+/**
+ * JSON を取る。`timeoutMs` のうちに本文まで読めなければ中断して reject する
+ * （CDN が応答しないまま、地図の絵を隠し続けたり、マーカーを立てられなかったりしないように）。
+ */
+export const getJson = async <T>(
+  url: string,
+  timeoutMs = FETCH_TIMEOUT_MS,
+): Promise<T> => {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const res = await fetch(url, { signal: controller.signal });
+    if (!res.ok) throw new Error(`failed to load ${url} (HTTP ${res.status})`);
+    return (await res.json()) as T;
+  } catch (e) {
+    if (controller.signal.aborted)
+      throw new Error(`no answer from ${url} in ${timeoutMs / 1000}s`, {
+        cause: e,
+      });
+    throw e;
+  } finally {
+    clearTimeout(timer);
+  }
 };
 
 /** 同じパスは 1 回だけ取りに行く（失敗したら次に取り直す）。 */
