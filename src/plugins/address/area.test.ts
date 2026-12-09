@@ -319,3 +319,97 @@ describe('drawArea', () => {
     expect(sources.size).toBe(0);
   });
 });
+
+describe('drawArea の競合', () => {
+  // isStyleLoaded() が false のまま（GeoJSON の読み込み中など）で、load はもう発火しない地図。
+  // スタイル本体はまだ読めておらず、styledata が来るまで addSource は例外になる。
+  const busyMap = () => {
+    type Src = {
+      attribution?: string;
+      data: unknown;
+      setData: (d: unknown) => void;
+    };
+    const sources = new Map<string, Src>();
+    const layers = new Set<string>();
+    let styleReady = false;
+    const handlers: Record<string, (() => void)[]> = {};
+    const map = {
+      isStyleLoaded: () => false,
+      once: (ev: string, cb: () => void) => {
+        (handlers[ev] ??= []).push(cb);
+      },
+      off: () => undefined,
+      getSource: (id: string) => sources.get(id),
+      addSource: (
+        id: string,
+        spec: { data: unknown; attribution?: string },
+      ) => {
+        if (!styleReady) throw new Error('Style is not done loading.');
+        const src: Src = {
+          ...spec,
+          setData: (d: unknown) => {
+            src.data = d;
+          },
+        };
+        sources.set(id, src);
+      },
+      removeSource: (id: string) => sources.delete(id),
+      addLayer: (l: { id: string }) => layers.add(l.id),
+      getLayer: (id: string) => (layers.has(id) ? { id } : undefined),
+      removeLayer: (id: string) => layers.delete(id),
+    };
+    const emit = (ev: string) => {
+      const hs = handlers[ev] ?? [];
+      handlers[ev] = [];
+      hs.forEach((h) => h());
+    };
+    return {
+      map: map as unknown as GeoloniaMap,
+      sources,
+      ready: () => {
+        styleReady = true;
+        emit('styledata');
+      },
+    };
+  };
+  const a = fc(square(0, 0, 1, ueno));
+  const b = fc(square(5, 5, 1, ueno));
+
+  it('isStyleLoaded() が false でも、スタイルが読めていれば load を待たずに描く', async () => {
+    const { map, sources, ready } = busyMap();
+    ready();
+    await drawArea(map, a, ADMINS_ATTRIBUTION);
+    expect([...sources.values()][0].data).toEqual(a);
+  });
+
+  it('スタイルが読めるまで待ってから描く', async () => {
+    const { map, sources, ready } = busyMap();
+    const p = drawArea(map, a, ADMINS_ATTRIBUTION);
+    await Promise.resolve();
+    expect(sources.size).toBe(0);
+    ready();
+    await p;
+    expect([...sources.values()][0].data).toEqual(a);
+  });
+
+  it('続けて呼ぶと、最後に呼んだ範囲と出典が残る', async () => {
+    const { map, sources, ready } = busyMap();
+    const p1 = drawArea(map, a, ADMINS_ATTRIBUTION);
+    const p2 = drawArea(map, b, E_STAT_ATTRIBUTION);
+    ready();
+    await Promise.all([p1, p2]);
+    const [src] = [...sources.values()];
+    expect(sources.size).toBe(1);
+    expect(src.data).toEqual(b);
+    expect(src.attribution).toBe(E_STAT_ATTRIBUTION);
+  });
+
+  it('最後の呼び出しが「消す」なら、前の範囲は残らない', async () => {
+    const { map, sources, ready } = busyMap();
+    const p1 = drawArea(map, a, ADMINS_ATTRIBUTION);
+    const p2 = drawArea(map);
+    ready();
+    await Promise.all([p1, p2]);
+    expect(sources.size).toBe(0);
+  });
+});

@@ -327,13 +327,6 @@ export const areaBounds = (
     fc.features.flatMap((f) => f.geometry.coordinates[0] as [number, number][]),
   );
 
-const whenStyleReady = (map: GeoloniaMap): Promise<void> =>
-  map.isStyleLoaded()
-    ? Promise.resolve()
-    : new Promise((resolve) => {
-        map.once('load', () => resolve());
-      });
-
 /** 都道府県と市区町村の範囲（geolonia/japanese-admins）の出典。 */
 export const ADMINS_ATTRIBUTION =
   '<a href="https://nlftp.mlit.go.jp/ksj/gml/datalist/KsjTmplt-N03-2026.html" target="_blank" rel="noopener">「国土数値情報（行政区域データ）」（国土交通省）</a>を加工して作成';
@@ -349,23 +342,18 @@ const removeArea = (map: GeoloniaMap): void => {
   if (map.getSource(SOURCE_ID)) map.removeSource(SOURCE_ID);
 };
 
-/**
- * 範囲を、その出典を付けて描く。範囲が無い（空）なら、描いたものと出典表示を消す。
- * 出典は source の `attribution` で出すので、出典が変わったら source を作り直す。
- */
-export const drawArea = async (
+const applyArea = (
   map: GeoloniaMap,
-  fc?: FeatureCollection<Polygon>,
-  attribution?: string,
-  color = '#1e6ec8',
-): Promise<void> => {
-  await whenStyleReady(map);
-  const source = map.getSource(SOURCE_ID) as
-    { setData?: (d: unknown) => void; attribution?: string } | undefined;
+  fc: FeatureCollection<Polygon> | undefined,
+  attribution: string | undefined,
+  color: string,
+): void => {
   if (!fc || fc.features.length === 0) {
     removeArea(map);
     return;
   }
+  const source = map.getSource(SOURCE_ID) as
+    { setData?: (d: unknown) => void; attribution?: string } | undefined;
   if (source?.setData && source.attribution === attribution) {
     source.setData(fc);
     return;
@@ -384,4 +372,48 @@ export const drawArea = async (
     source: SOURCE_ID,
     paint: { 'line-color': color, 'line-width': 2 },
   });
+};
+
+/** スタイルがまだ読めていないときに MapLibre が投げる例外か。 */
+const isStyleNotLoaded = (e: unknown): boolean =>
+  e instanceof Error && /not done loading/i.test(e.message);
+
+/** 地図ごとの、最後に呼ばれた drawArea の番号。古い呼び出しは描かずに終わる。 */
+const drawSeq = new WeakMap<GeoloniaMap, number>();
+
+/**
+ * 範囲を、その出典を付けて描く。範囲が無い（空）なら、描いたものと出典表示を消す。
+ * 出典は source の `attribution` で出すので、出典が変わったら source を作り直す。
+ *
+ * `isStyleLoaded()` は、範囲の GeoJSON を読み込んでいる間も false になり、`load` は地図ごとに
+ * 1 回しか発火しないので、それでは待たない。描いてみて、スタイルがまだ読めていなければ
+ * `styledata` を待って描き直す。続けて呼ばれたときは、最後の呼び出しだけを描く。
+ * 失敗しても reject せず、警告を出す。
+ */
+export const drawArea = async (
+  map: GeoloniaMap,
+  fc?: FeatureCollection<Polygon>,
+  attribution?: string,
+  color = '#1e6ec8',
+): Promise<void> => {
+  const seq = (drawSeq.get(map) ?? 0) + 1;
+  drawSeq.set(map, seq);
+  for (;;) {
+    if (drawSeq.get(map) !== seq) return;
+    try {
+      applyArea(map, fc, attribution, color);
+      return;
+    } catch (e) {
+      if (!isStyleNotLoaded(e)) {
+        // eslint-disable-next-line no-console
+        console.warn(
+          `[Geolonia] data-address: failed to draw the area (${e instanceof Error ? e.message : String(e)})`,
+        );
+        return;
+      }
+    }
+    await new Promise<void>((resolve) => {
+      map.once('styledata', () => resolve());
+    });
+  }
 };

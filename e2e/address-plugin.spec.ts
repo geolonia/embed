@@ -83,6 +83,33 @@ test.describe('data-address プラグイン', () => {
     expect(await markerCount(page, 'map-address')).toBe(1);
   });
 
+  test('data-address を続けて書き換えても、最後の住所の範囲と出典が残る', async ({ page }) => {
+    await mockAreas(page);
+    await page.goto(`${TEST_URL}/address.html`);
+    await status(page, 'map-address');
+    const write = (address: string) =>
+      page.evaluate((v) => {
+        (document.querySelector('#map-address') as HTMLElement).dataset.address = v;
+      }, address);
+    const settled = async (level: string) => {
+      await expect.poll(() => page.locator('#map-address').getAttribute('data-address-level')).toBe(level);
+      // 描き終わるのを待つ
+      await page.waitForTimeout(500);
+      return drawnArea(page, 'map-address');
+    };
+
+    await write('東京都台東区');
+    await write('東京都台東区上野公園');
+    const town = await settled('3');
+    expect(town?.names).toEqual(['上野公園']);
+    expect(town?.attribution).toContain('e-Stat');
+
+    await write('東京都台東区上野公園');
+    await write('東京都台東区');
+    const city = await settled('2');
+    expect(city?.attribution).toContain('国土数値情報');
+  });
+
   test('範囲のファイルを取れなくても、住所の位置へ動き、町字の細かさのズームでマーカーが立つ', async ({ page }) => {
     await failAreas(page);
     await page.goto(`${TEST_URL}/address.html`);
