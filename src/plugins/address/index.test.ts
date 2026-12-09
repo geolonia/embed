@@ -107,6 +107,43 @@ beforeEach(() => {
 });
 
 describe('placeByAddress', () => {
+  it('最初の住所を調べている間に data-address を空にしても、地図の絵を隠したままにしない', async () => {
+    const { map, canvasContainer } = makeMap();
+    const target = makeTarget({ address: '東京都台東区上野公園' });
+    let release!: () => void;
+    const slow = vi.fn(
+      () =>
+        new Promise((resolve) => {
+          release = () =>
+            resolve({ center: [139.77, 35.71], level: 3, matchedLevel: 3 });
+        }),
+    ) as unknown as typeof Geocode;
+    const first = placeByAddress(map, target, atts(), slow);
+    expect(canvasContainer.style.visibility).toBe('hidden');
+    target.dataset.address = '';
+    await placeByAddress(map, target, atts(), slow);
+    expect(canvasContainer.style.visibility).toBe('');
+    release();
+    await first;
+    expect(canvasContainer.style.visibility).toBe('');
+  });
+
+  it('住所が見つからなかった地図は、data-address を空にしても日本全体へ動かさない', async () => {
+    const { map, fitBounds } = makeMap();
+    const target = makeTarget({ address: 'あいうえお' });
+    const notFound = vi
+      .fn()
+      .mockRejectedValue(
+        Object.assign(new Error('no result'), { code: 'ZERO_RESULTS' }),
+      ) as unknown as typeof Geocode;
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    await placeByAddress(map, target, atts(), notFound);
+    expect(target.dataset.addressStatus).toBe('not-found');
+    target.dataset.address = '';
+    await placeByAddress(map, target, atts(), notFound);
+    expect(fitBounds).not.toHaveBeenCalled();
+  });
+
   it('住所の位置へ level に合うズームで動き、マーカーを立てる', async () => {
     const { map, jumpTo } = makeMap();
     const target = makeTarget({ address: '東京都台東区上野公園' });

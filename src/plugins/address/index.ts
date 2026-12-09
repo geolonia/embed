@@ -153,6 +153,8 @@ export const placeByAddress = async (
   const current = () => placement.seq === seq;
   const address = target.dataset.address?.trim();
   if (!address) {
+    // 前の呼び出しが最初の住所を調べている間に空にされたら、その呼び出しは古くなって絵を戻さないので、ここで戻す。
+    map.getCanvasContainer().style.visibility = '';
     placement.marker?.remove();
     placement.marker = undefined;
     void drawArea(map);
@@ -242,7 +244,8 @@ export const placeByAddress = async (
   } finally {
     if (!removal.removed && current()) {
       canvasContainer.style.visibility = '';
-      placement.shown = true;
+      // 住所で地図を動かしたときだけ立てる（空にしたときに日本全体へ戻すかの判断に使う）。
+      if (status === 'ok') placement.shown = true;
       target.dataset.addressStatus = status;
     }
   }
