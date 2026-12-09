@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import type { Feature, FeatureCollection, Polygon } from 'geojson';
-import { townAt } from './area';
+import { townFor } from './area';
 
 type Props = { KEY_CODE: string; S_NAME: string | null; HCODE: string };
 
@@ -31,8 +31,6 @@ const square = (
 };
 
 const ueno = { KEY_CODE: '131060230', S_NAME: '上野公園', HCODE: '8101' };
-const yanaka = { KEY_CODE: '131060290', S_NAME: '谷中', HCODE: '8101' };
-const pond = { KEY_CODE: '131060999', S_NAME: '水面調査区', HCODE: '8154' };
 
 const fc = (
   ...features: Feature<Polygon, Props>[]
@@ -41,34 +39,154 @@ const fc = (
   features,
 });
 
-describe('townAt', () => {
-  it('点を含む区域を返す', () => {
-    const towns = fc(square(0, 0, 1, ueno), square(1, 0, 1, yanaka));
-    const got = townAt(towns, [1.5, 0.5]);
-    expect(got?.features.map((f) => f.properties.S_NAME)).toEqual(['谷中']);
+describe('townFor', () => {
+  // 浮間一丁目の代表点が浮間二丁目の区域に落ちている状態
+  const ukima1 = {
+    KEY_CODE: '13117020001',
+    S_NAME: '浮間一丁目',
+    HCODE: '8101',
+  };
+  const ukima2 = {
+    KEY_CODE: '13117020002',
+    S_NAME: '浮間二丁目',
+    HCODE: '8101',
+  };
+  const ukima = fc(square(0, 0, 1, ukima1), square(1, 0, 1, ukima2));
+  const keyOf = (got: ReturnType<typeof townFor>) =>
+    got && [...new Set(got.features.map((f) => f.properties.KEY_CODE))];
+
+  it('同じ名前の区域があれば、代表点がほかの区域にあってもその区域を返す', () => {
+    expect(
+      keyOf(townFor(ukima, { oaza_cho: '浮間', chome: '一丁目' }, [1.5, 0.5])),
+    ).toEqual(['13117020001']);
+  });
+
+  it('同じ名前の区域があれば、位置が無くてもその区域を返す', () => {
+    expect(
+      keyOf(townFor(ukima, { oaza_cho: '浮間', chome: '二丁目' })),
+    ).toEqual(['13117020002']);
+  });
+
+  it('同じ名前の区域が無ければ、位置を含む区域を返し、位置も無ければ undefined', () => {
+    expect(
+      keyOf(townFor(ukima, { oaza_cho: '浮間', chome: '九丁目' }, [1.5, 0.5])),
+    ).toEqual(['13117020002']);
+    expect(
+      townFor(ukima, { oaza_cho: '浮間', chome: '九丁目' }),
+    ).toBeUndefined();
+  });
+
+  it('小字があれば小字まで続けた名前で比べ、無ければ小字を除いた名前で比べる', () => {
+    const oaza = {
+      KEY_CODE: '13305002001',
+      S_NAME: '大字大久野',
+      HCODE: '8101',
+    };
+    const hanyu = {
+      KEY_CODE: '13305002005',
+      S_NAME: '大字大久野羽生',
+      HCODE: '8101',
+    };
+    const towns = fc(square(0, 0, 1, oaza), square(1, 0, 1, hanyu));
+    expect(
+      keyOf(
+        townFor(towns, { oaza_cho: '大字大久野', koaza: '羽生' }, [0.5, 0.5]),
+      ),
+    ).toEqual(['13305002005']);
+    expect(
+      keyOf(townFor(towns, { oaza_cho: '大字大久野', koaza: '沢' }, [5, 5])),
+    ).toEqual(['13305002001']);
+  });
+
+  it('小字の名前の区域が無く、位置が同じ大字・町の中の細かい区域にあれば、そちらを返す', () => {
+    const oaza = {
+      KEY_CODE: '01661001000',
+      S_NAME: '大字昆布森村',
+      HCODE: '8101',
+    };
+    const fine = {
+      KEY_CODE: '01661001005',
+      S_NAME: '大字昆布森村字伏古',
+      HCODE: '8101',
+    };
+    const other = {
+      KEY_CODE: '01661002000',
+      S_NAME: '大字別保',
+      HCODE: '8101',
+    };
+    const towns = fc(
+      square(0, 0, 1, oaza),
+      square(1, 0, 1, fine),
+      square(2, 0, 1, other),
+    );
+    const town = { oaza_cho: '大字昆布森村', koaza: '字フシコ昆布森' };
+    expect(keyOf(townFor(towns, town, [1.5, 0.5]))).toEqual(['01661001005']);
+    expect(keyOf(townFor(towns, town, [2.5, 0.5]))).toEqual(['01661001000']);
+  });
+
+  it('全角・半角と、ヶ・ケ、ヵ・カの違いは同じ名前とみなす', () => {
+    const towns = fc(
+      square(0, 0, 1, {
+        KEY_CODE: '134020010',
+        S_NAME: '青ケ島村',
+        HCODE: '8101',
+      }),
+      square(1, 0, 1, {
+        KEY_CODE: '13101001003',
+        S_NAME: '本町３丁目',
+        HCODE: '8101',
+      }),
+    );
+    expect(keyOf(townFor(towns, { oaza_cho: '青ヶ島村' }, [5, 5]))).toEqual([
+      '134020010',
+    ]);
+    expect(keyOf(townFor(towns, { oaza_cho: '本町', chome: '3丁目' }))).toEqual(
+      ['13101001003'],
+    );
+  });
+
+  it('同じ名前の区域が複数あれば位置を含むものを返し、どれも含まなければ位置で選ぶ', () => {
+    const a = { KEY_CODE: '13101001001', S_NAME: '本町', HCODE: '8101' };
+    const b = { KEY_CODE: '13101002001', S_NAME: '本町', HCODE: '8101' };
+    const c = { KEY_CODE: '13101003001', S_NAME: '新町', HCODE: '8101' };
+    const towns = fc(
+      square(0, 0, 1, a),
+      square(1, 0, 1, b),
+      square(2, 0, 1, c),
+    );
+    expect(keyOf(townFor(towns, { oaza_cho: '本町' }, [1.5, 0.5]))).toEqual([
+      '13101002001',
+    ]);
+    expect(keyOf(townFor(towns, { oaza_cho: '本町' }, [2.5, 0.5]))).toEqual([
+      '13101003001',
+    ]);
+    expect(townFor(towns, { oaza_cho: '本町' })).toBeUndefined();
+  });
+
+  it('穴の中の位置は、その区域に入らない', () => {
+    const outer = { KEY_CODE: '131060001', S_NAME: '外側', HCODE: '8101' };
+    const inner = { KEY_CODE: '131060002', S_NAME: '内側', HCODE: '8101' };
+    const towns = fc(square(0, 0, 3, outer, [1, 1, 1]), square(1, 1, 1, inner));
+    expect(keyOf(townFor(towns, {}, [1.5, 1.5]))).toEqual(['131060002']);
   });
 
   it('飛び地も含めて、同じ KEY_CODE の Polygon をすべて返す', () => {
+    const towns = fc(square(0, 0, 1, ueno), square(5, 5, 1, ueno));
+    expect(townFor(towns, { oaza_cho: '上野公園' })?.features).toHaveLength(2);
+  });
+
+  it('水面調査区と、小地域のコードが無い区域は、名前が同じでも返さない', () => {
     const towns = fc(
-      square(0, 0, 1, ueno),
-      square(1, 0, 1, yanaka),
-      square(5, 5, 1, ueno),
+      square(0, 0, 1, { KEY_CODE: '131060999', S_NAME: '浮間', HCODE: '8154' }),
+      square(1, 0, 1, { KEY_CODE: '13117', S_NAME: '浮間', HCODE: '8101' }),
     );
-    expect(townAt(towns, [0.5, 0.5])?.features).toHaveLength(2);
+    expect(townFor(towns, { oaza_cho: '浮間' })).toBeUndefined();
   });
 
-  it('穴の中の点は、その区域に入らない', () => {
-    const towns = fc(square(0, 0, 3, ueno, [1, 1, 1]), square(1, 1, 1, yanaka));
-    expect(
-      townAt(towns, [1.5, 1.5])?.features.map((f) => f.properties.S_NAME),
-    ).toEqual(['谷中']);
-  });
-
-  it('水面調査区は町丁・字として返さない', () => {
-    expect(townAt(fc(square(0, 0, 1, pond)), [0.5, 0.5])).toBeUndefined();
-  });
-
-  it('どの区域にも入らなければ undefined', () => {
-    expect(townAt(fc(square(0, 0, 1, ueno)), [3, 3])).toBeUndefined();
+  it('名前の無い町字は、名前の空の区域と一致させない', () => {
+    const towns = fc(
+      square(0, 0, 1, { KEY_CODE: '13364001001', S_NAME: '', HCODE: '8101' }),
+    );
+    expect(townFor(towns, {})).toBeUndefined();
   });
 });

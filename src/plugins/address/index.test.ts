@@ -264,7 +264,123 @@ describe('placeByAddress', () => {
     expect(markers).toHaveLength(1);
   });
 
-  it('町字が分かっても位置が市区町村の代表点なら、町丁・字の区域を探さない', async () => {
+  it('町字と同じ名前の区域があれば、位置がほかの区域にあってもその区域を塗る', async () => {
+    const square = (x: number, y: number, s: number) => ({
+      type: 'Polygon',
+      coordinates: [
+        [
+          [x, y],
+          [x + s, y],
+          [x + s, y + s],
+          [x, y + s],
+          [x, y],
+        ],
+      ],
+    });
+    const yanaka = {
+      type: 'Feature',
+      properties: { KEY_CODE: '131060290', S_NAME: '谷中', HCODE: '8101' },
+      geometry: square(139.74, 35.7, 0.02),
+    };
+    const towns = {
+      type: 'FeatureCollection',
+      features: [
+        yanaka,
+        {
+          type: 'Feature',
+          properties: {
+            KEY_CODE: '131060230',
+            S_NAME: '上野公園',
+            HCODE: '8101',
+          },
+          geometry: square(139.76, 35.7, 0.02),
+        },
+      ],
+    };
+    vi.spyOn(globalThis, 'fetch').mockImplementation((url) =>
+      Promise.resolve(
+        new Response(
+          JSON.stringify(
+            String(url).includes('e-stat-boundary-2020')
+              ? towns
+              : { type: 'FeatureCollection', features: [] },
+          ),
+        ),
+      ),
+    );
+    const { map, addSource } = makeMap();
+    const resolve = vi.fn().mockResolvedValue({
+      center: [139.77, 35.71],
+      level: 3,
+      matchedLevel: 3,
+      prefCode: '13',
+      adminCode: '13106',
+      town: { oaza_cho: '谷中' },
+    });
+    await placeByAddress(
+      map,
+      makeTarget({ address: '東京都台東区谷中' }),
+      atts(),
+      resolve,
+    );
+    await Promise.resolve();
+    expect(addSource.mock.calls[0][1]).toEqual({
+      type: 'geojson',
+      data: { type: 'FeatureCollection', features: [yanaka] },
+    });
+  });
+
+  it('位置が市区町村の代表点でも、町字の名前が分かれば同じ名前の区域を塗る', async () => {
+    const yokooka = {
+      type: 'Feature',
+      properties: { KEY_CODE: '052140010', S_NAME: '横岡', HCODE: '8101' },
+      geometry: {
+        type: 'Polygon',
+        coordinates: [
+          [
+            [139.9, 39.1],
+            [139.92, 39.1],
+            [139.92, 39.12],
+            [139.9, 39.12],
+            [139.9, 39.1],
+          ],
+        ],
+      },
+    };
+    vi.spyOn(globalThis, 'fetch').mockImplementation((url) =>
+      Promise.resolve(
+        new Response(
+          JSON.stringify(
+            String(url).includes('e-stat-boundary-2020')
+              ? { type: 'FeatureCollection', features: [yokooka] }
+              : { type: 'FeatureCollection', features: [] },
+          ),
+        ),
+      ),
+    );
+    const { map, addSource } = makeMap();
+    const resolve = vi.fn().mockResolvedValue({
+      center: [139.97, 39.2],
+      level: 2,
+      matchedLevel: 3,
+      prefCode: '05',
+      adminCode: '05214',
+      town: { oaza_cho: '横岡' },
+    });
+    await placeByAddress(
+      map,
+      makeTarget({ address: '秋田県にかほ市横岡' }),
+      atts(),
+      resolve,
+    );
+    await Promise.resolve();
+    expect(addSource.mock.calls[0][1]).toEqual({
+      type: 'geojson',
+      data: { type: 'FeatureCollection', features: [yokooka] },
+    });
+  });
+
+  it('町字が分かっても、名前が無く位置が市区町村の代表点なら、町丁・字の区域を探さない', async () => {
     const fetch = vi
       .spyOn(globalThis, 'fetch')
       .mockResolvedValue(

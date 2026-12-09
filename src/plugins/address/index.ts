@@ -13,7 +13,7 @@ import {
   fetchAdmin,
   fetchPref,
   fetchTowns,
-  townAt,
+  townFor,
   prefBounds,
   viewBounds,
   type Bounds,
@@ -188,14 +188,20 @@ export const placeByAddress = async (
       const adminCode = result.adminCode;
       const [city, towns] = await Promise.all([
         fetchAdmin(adminCode).catch(warn),
-        // 町字まで分かり、位置も町字の代表点以上に正確なら、その位置を含む町丁・字の区域を塗る。
-        // 町字に代表点が無いと位置は市区町村の代表点になり、別の町丁・字を塗ってしまうので探さない。
+        // 町字まで分かれば、町字と同じ名前の区域、無ければ位置を含む区域を塗る。
+        // 町字に代表点が無いと位置は市区町村の代表点になり、別の町丁・字を指すので、位置では選ばない。
         // 見つからなければ市区町村の範囲を塗る。
-        result.matchedLevel >= 3 && result.level >= 3
+        result.matchedLevel >= 3 && (result.level >= 3 || result.town)
           ? fetchTowns(adminCode).catch(warn)
           : undefined,
       ]);
-      const town = towns ? townAt(towns, result.center) : undefined;
+      const town = towns
+        ? townFor(
+            towns,
+            result.town ?? {},
+            result.level >= 3 ? result.center : undefined,
+          )
+        : undefined;
       area = town ?? city;
       if (result.matchedLevel === 2 && city) bounds = areaBounds(city);
       if (result.matchedLevel === 3 && town) bounds = areaBounds(town);

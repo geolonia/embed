@@ -114,27 +114,67 @@ const inPolygon = (point: [number, number], polygon: Polygon): boolean => {
   return inRing(point, outer) && !holes.some((h) => inRing(point, h));
 };
 
+/** 町字の名前（NJA の `metadata.machiAza` の項目）。 */
+export type TownName = { oaza_cho?: string; chome?: string; koaza?: string };
+
+/** 名前の比較用。全角・半角と、ヶ・ケ、ヵ・カの違いをそろえる。 */
+const normalizeName = (name: string): string =>
+  name.normalize('NFKC').replace(/[ヶヵ]/g, (c) => (c === 'ヶ' ? 'ケ' : 'カ'));
+
 /**
- * 点を含む町丁・字の区域を返す。飛び地も含めて、同じ KEY_CODE の Polygon をすべて返す。
- * 水面調査区と、名前の無い区域は返さない。見つからなければ undefined。
+ * 町丁・字の区域として扱うか。水面調査区と、KEY_CODE が市区町村まで（5 桁以下）しか無い
+ * 区域（所属の決まっていない島など）は扱わない。
  */
-export const townAt = (
+const isTownArea = (f: Towns['features'][number]): boolean =>
+  f.properties.HCODE === '8101' && f.properties.KEY_CODE.length > 5;
+
+const byKey = (towns: Towns, key: string): Towns => ({
+  type: 'FeatureCollection',
+  features: towns.features.filter((f) => f.properties.KEY_CODE === key),
+});
+
+/**
+ * 町字に対応する町丁・字の区域を返す。飛び地も含めて、同じ KEY_CODE の Polygon をすべて返す。
+ *
+ * 1. 同じ名前 (S_NAME) の区域があれば、それを返す。名前は大字・町と丁目と小字を続けたもので比べ、
+ *    一致する区域が無く小字があれば、大字・町と丁目までで比べる。ただし、位置がその名前で始まる
+ *    区域（同じ大字・町の中のより細かい区域）にあれば、そちらを返す。
+ *    同じ名前の区域が複数あれば、位置を含むものを返す。
+ * 2. 同じ名前の区域が無い（または複数あってどれも位置を含まない）ときは、位置を含む区域を返す。
+ *
+ * 位置だけで選ぶと、町字の代表点が隣の区域（川の区域など）に落ちたときに隣を塗るので、名前を優先する。
+ * @param point 町字の代表点以上に正確な位置。無ければ名前だけで探す。
+ */
+export const townFor = (
   towns: Towns,
-  point: [number, number],
+  town: TownName,
+  point?: [number, number],
 ): Towns | undefined => {
-  const hit = towns.features.find(
-    (f) =>
-      f.properties.HCODE === '8101' &&
-      f.properties.S_NAME !== null &&
-      inPolygon(point, f.geometry),
-  );
-  if (!hit) return undefined;
-  return {
-    type: 'FeatureCollection',
-    features: towns.features.filter(
-      (f) => f.properties.KEY_CODE === hit.properties.KEY_CODE,
-    ),
-  };
+  const areas = towns.features.filter(isTownArea);
+  const byPoint = () =>
+    point ? areas.find((f) => inPolygon(point, f.geometry)) : undefined;
+  const base = normalizeName(`${town.oaza_cho ?? ''}${town.chome ?? ''}`);
+  const names = town.koaza ? [base + normalizeName(town.koaza), base] : [base];
+  for (const [i, name] of names.entries()) {
+    if (name === '') continue;
+    const same = areas.filter(
+      (f) => normalizeName(f.properties.S_NAME ?? '') === name,
+    );
+    const keys = new Set(same.map((f) => f.properties.KEY_CODE));
+    if (keys.size === 0) continue;
+    if (i > 0) {
+      const hit = byPoint();
+      if (hit && normalizeName(hit.properties.S_NAME ?? '').startsWith(name)) {
+        return byKey(towns, hit.properties.KEY_CODE);
+      }
+    }
+    if (keys.size === 1) return byKey(towns, [...keys][0]);
+    const hit = point && same.find((f) => inPolygon(point, f.geometry));
+    if (hit) return byKey(towns, hit.properties.KEY_CODE);
+    break;
+  }
+  const hit = byPoint();
+  return hit ? byKey(towns, hit.properties.KEY_CODE) : undefined;
 };
 
 /** 都道府県の範囲。`view` は地図を合わせる範囲（離れた島を除く）で、[西, 南, 東, 北]。 */

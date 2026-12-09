@@ -32,6 +32,34 @@ describe('geocode', () => {
     expect(normalize).toHaveBeenCalledWith('東京都台東区上野公園');
   });
 
+  it('町字まで読めたら、町字の名前 (大字・町、丁目、小字) を town で返す', async () => {
+    normalize.mockResolvedValue({
+      level: 3,
+      point: { lat: 35.79, lng: 139.7, level: 3 },
+      metadata: {
+        machiAza: {
+          machiaza_id: '0030001',
+          oaza_cho: '浮間',
+          chome: '一丁目',
+          point: [139.7, 35.79],
+        },
+      },
+    });
+    expect((await geocode('東京都北区浮間一丁目')).town).toEqual({
+      oaza_cho: '浮間',
+      chome: '一丁目',
+      koaza: undefined,
+    });
+  });
+
+  it('町字まで読めなければ town は無い', async () => {
+    normalize.mockResolvedValue({
+      level: 2,
+      point: { lat: 35.75, lng: 139.72, level: 2 },
+    });
+    expect((await geocode('東京都北区')).town).toBeUndefined();
+  });
+
   it('空の入力は住所データを取りに行かずに INVALID_REQUEST', async () => {
     const e = await reject('  ');
     expect(e.code).toBe('INVALID_REQUEST');

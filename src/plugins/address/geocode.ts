@@ -44,6 +44,11 @@ export type GeocodeResult = {
   prefCode?: string;
   /** 行政区域コード（5 桁、例 `13106`）。市区町村まで読めなければ無い。 */
   adminCode?: string;
+  /**
+   * 町字の名前（住所データの大字・町、丁目、小字）。町字まで読めなければ無い。
+   * 町丁・字の区域を名前で探すのに使う。
+   */
+  town?: { oaza_cho?: string; chome?: string; koaza?: string };
 };
 
 type Point = NonNullable<NormalizeResult['point']>;
@@ -134,11 +139,15 @@ export const geocode = async (address: string): Promise<GeocodeResult> => {
     typeof n === 'number' ? String(n).padStart(6, '0') : undefined;
   const pref = lgCode(r.metadata?.prefecture?.code);
   const city = r.city ? lgCode(r.metadata?.city?.code) : undefined;
+  const ma = r.metadata?.machiAza;
   return {
     center: [point.lng, point.lat],
     level: point.level,
     matchedLevel: r.level,
     prefCode: pref?.slice(0, 2),
     adminCode: city?.slice(0, 5),
+    town: ma
+      ? { oaza_cho: ma.oaza_cho, chome: ma.chome, koaza: ma.koaza }
+      : undefined,
   };
 };
