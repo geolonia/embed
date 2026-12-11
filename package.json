@@ -19,7 +19,7 @@
     "start": "MAP_PLATFORM_STAGE=v1 webpack serve --config ./docs/webpack.config.js",
     "build": "pnpm run build:version && pnpm run build:embed",
     "build:version": "node ./scripts/build-version.mjs",
-    "build:embed": "MAP_PLATFORM_STAGE=v1 webpack --mode production && cp ./dist/embed.js ./dist/embed && cp -r ./dist/* ./docs/ && rm -rf ./docs/*.d.ts ./docs/lib/ ./docs/plugins/address/",
+    "build:embed": "MAP_PLATFORM_STAGE=v1 webpack --mode production && cp ./dist/embed-cdn.js ./dist/embed && cp -r ./dist/* ./docs/ && rm -rf ./docs/*.d.ts ./docs/lib/ ./docs/plugins/address/",
     "analyze": "ANALYZE=true MAP_PLATFORM_STAGE=v1 webpack --mode production",
     "format": "prettier \"./src/**/*.ts\" --write",
     "lint": "eslint .",
@@ -53,6 +53,7 @@
     "eslint-plugin-promise": "^7.2.1",
     "globals": "^17.14.0",
     "jsdom": "^30.1.3",
+    "maplibre-gl-v5": "npm:maplibre-gl@5.24.1",
     "prettier": "^3.6.2",
     "style-loader": "^4.0.0",
     "svg-inline-loader": "^0.8.2",
@@ -67,7 +68,7 @@
     "webpack-dev-server": "^6.0.0"
   },
   "dependencies": {
-    "@geolonia/maps-core": "^0.9.1",
+    "@geolonia/maps-core": "^0.10.1",
     "@playwright/test": "^1.61.1",
     "maplibre-gl": "6.20.0"
   }

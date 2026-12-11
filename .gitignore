@@ -74,6 +74,10 @@ typings/
 /docs/v1/embed
 /docs/embed.js
 /docs/embed-core.js
+/docs/embed-cdn.js
+/docs/embed-cdn.js.LICENSE.txt
+/docs/embed-webgl1.js
+/docs/embed-webgl1.js.LICENSE.txt
 /docs/v1/embed.js
 /docs/embed-chunks
 /docs/plugins

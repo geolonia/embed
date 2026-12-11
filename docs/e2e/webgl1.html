@@ -1,0 +1,27 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="UTF-8">
+  <link rel="stylesheet" href="../style.css">
+  <meta name="viewport" content="initial-scale=1,maximum-scale=1,user-scalable=no" />
+  <title>@geolonia/embed</title>
+</head>
+<body>
+  <div class="example">
+    <h2>WebGL1 fallback</h2>
+    <div id="map" class="geolonia"></div>
+    <div id="js-map" style="height: 300px"></div>
+  </div>
+  <script src="../embed?geolonia-api-key=YOUR-API-KEY"></script>
+  <script>
+    // embed の直後のインラインスクリプトから、geolonia をすぐ使えることを確かめる
+    window.syncResult = {
+      hasMap: typeof window.geolonia === 'object' && typeof window.geolonia.Map === 'function',
+      version: window.geolonia && window.geolonia.getVersion && window.geolonia.getVersion(),
+    };
+    if (window.syncResult.hasMap) {
+      window.jsMap = new geolonia.Map({ container: '#js-map' });
+    }
+  </script>
+</body>
+</html>

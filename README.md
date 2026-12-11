@@ -40,6 +40,15 @@ Or
 </html>
 ```
 
+### Browsers without WebGL 2
+
+The bundled MapLibre GL JS v6 requires WebGL 2. When the browser cannot create a WebGL 2 context, the CDN `embed` does not start the v6 build. Instead it loads `embed-webgl1.js` from the same directory, a build of the same embed with MapLibre GL JS v5, which also runs on WebGL 1. The query string of the `<script>` (such as `geolonia-api-key`) and its `nonce`, `crossorigin` and `referrerpolicy` attributes are passed on to it.
+
+- With a plain `<script>`, `embed-webgl1.js` runs right after `embed`, so an inline script that follows can use `geolonia.Map` as usual.
+- With `async`, `defer` or a script added by JavaScript, `embed-webgl1.js` is loaded asynchronously.
+- If you host the files yourself, put `embed-webgl1.js` next to `embed`.
+- `dist/embed.js` (what `@geolonia/embed` imports, also served by unpkg and jsDelivr) and `@geolonia/embed/core` always use MapLibre GL JS v6 and do not fall back.
+
 ### Using with npm (for React, Next.js, Astro, Fresh, etc.)
 
 For modern web frameworks, use `@geolonia/embed/core` — an entry point designed for programmatic use.

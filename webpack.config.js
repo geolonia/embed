@@ -44,25 +44,40 @@ const bundleMaplibreWorkerSource = () => {
  * バージョンは maplibre-gl から読むので手で追従する必要はない。maplibre を同梱しなくなったら
  * この banner も外すこと。
  */
-const maplibreLicenseBanner = `/**
+const maplibreLicenseBanner = (version) => `/**
 * MapLibre GL JS
-* @license 3-Clause BSD. Full text of license: https://github.com/maplibre/maplibre-gl-js/blob/v${require('maplibre-gl/package.json').version}/LICENSE.txt
+* @license 3-Clause BSD. Full text of license: https://github.com/maplibre/maplibre-gl-js/blob/v${version}/LICENSE.txt
 */`;
 
-const plugins = [
-  new DefinePlugin({
-    'process.env.MAP_PLATFORM_STAGE': JSON.stringify(process.env.MAP_PLATFORM_STAGE || 'dev'),
-    __MAPLIBRE_WORKER_SOURCE__: JSON.stringify(bundleMaplibreWorkerSource()),
-  }),
-  new BannerPlugin({
-    banner: maplibreLicenseBanner,
-    raw: true,
-    entryOnly: true,
-  }),
-];
-if (process.env.ANALYZE === 'true') {
-  plugins.push(new BundleAnalyzerPlugin());
-}
+/**
+ * embed の plugins を作る。
+ *
+ * @param {object} options
+ * @param {string} options.maplibreVersion banner に書く maplibre-gl の版
+ * @param {string} options.workerSource バンドルへ埋め込む worker のソース。空文字なら埋め込まない
+ */
+const createPlugins = ({ maplibreVersion, workerSource }) => {
+  const result = [
+    new DefinePlugin({
+      'process.env.MAP_PLATFORM_STAGE': JSON.stringify(process.env.MAP_PLATFORM_STAGE || 'dev'),
+      __MAPLIBRE_WORKER_SOURCE__: JSON.stringify(workerSource),
+    }),
+    new BannerPlugin({
+      banner: maplibreLicenseBanner(maplibreVersion),
+      raw: true,
+      entryOnly: true,
+    }),
+  ];
+  if (process.env.ANALYZE === 'true') {
+    result.push(new BundleAnalyzerPlugin());
+  }
+  return result;
+};
+
+const plugins = createPlugins({
+  maplibreVersion: require('maplibre-gl/package.json').version,
+  workerSource: bundleMaplibreWorkerSource(),
+});
 
 const sharedConfig = {
   plugins: plugins,
@@ -185,4 +200,61 @@ const addressPluginConfig = {
   },
 };
 
-module.exports = [embedConfig, embedCoreConfig, addressPluginConfig];
+/**
+ * CDN の `embed`。npm の `embed.js` と同じ中身を、WebGL2 が使えるときだけ動かし、
+ * 使えなければ `embed-webgl1.js` を読み込む（`src/embed-cdn.ts` を参照）。
+ *
+ * terser は拡張子が `.js` の asset だけを minify するので、`embed-cdn.js` として出力し、
+ * `build:embed` で `embed` にコピーする。
+ */
+const embedCdnConfig = {
+  name: 'embed-cdn',
+  dependencies: ['embed'],
+  ...sharedConfig,
+  entry: './src/embed-cdn.ts',
+  output: {
+    ...embedConfig.output,
+    filename: 'embed-cdn.js',
+    clean: false,
+  },
+};
+
+/**
+ * WebGL2 が使えない環境向けに、maplibre-gl を v5 に差し替えた embed。CDN の `embed` が
+ * 必要なときだけ読み込む。
+ *
+ * `maplibre-gl` の import を、`maplibre-gl-v5`（npm:maplibre-gl@5）のディレクトリへ
+ * 向ける。`@geolonia/maps-core` の import と CSS の import もこの alias を通る。
+ * v5 の配布物は worker を内蔵しているので、v6 用の worker は埋め込まない
+ * （`src/lib/maplibre-worker.ts` は空文字なら何もしない）。
+ */
+const maplibreV5Dir = path.dirname(require.resolve('maplibre-gl-v5/package.json'));
+const embedWebgl1Config = {
+  name: 'embed-webgl1',
+  dependencies: ['embed'],
+  ...sharedConfig,
+  plugins: createPlugins({
+    maplibreVersion: require('maplibre-gl-v5/package.json').version,
+    workerSource: '',
+  }),
+  resolve: {
+    ...sharedConfig.resolve,
+    alias: {
+      'maplibre-gl': maplibreV5Dir,
+    },
+  },
+  entry: './src/embed.ts',
+  output: {
+    ...embedConfig.output,
+    filename: 'embed-webgl1.js',
+    clean: false,
+  },
+};
+
+module.exports = [
+  embedConfig,
+  embedCdnConfig,
+  embedWebgl1Config,
+  embedCoreConfig,
+  addressPluginConfig,
+];
