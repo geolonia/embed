@@ -47,6 +47,7 @@ The bundled MapLibre GL JS v6 requires WebGL 2. When the browser cannot create a
 - With a plain `<script>`, `embed-webgl1.js` runs right after `embed`, so an inline script that follows can use `geolonia.Map` as usual.
 - With `async`, `defer` or a script added by JavaScript, `embed-webgl1.js` is loaded asynchronously. It can run after scripts that follow `embed`. For example, a deferred `plugins/address.js` then runs before `geolonia` exists, and `data-address` is ignored (see **Load order** in [data-address attribute (plugin)](#data-address-attribute-plugin)).
 - An `integrity` attribute on the `<script>` covers `embed` only. `embed-webgl1.js` is loaded without it.
+- A `<script type="module">` has no `document.currentScript`, so `embed` cannot find `embed-webgl1.js`; it logs an error and no map is shown. Load `embed` without `type="module"`.
 - If you host the files yourself, put `embed-webgl1.js` next to `embed`.
 - `dist/embed.js` (what `@geolonia/embed` imports, also served by unpkg and jsDelivr) and `@geolonia/embed/core` always use MapLibre GL JS v6 and do not fall back.
 

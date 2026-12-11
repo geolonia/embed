@@ -10,9 +10,10 @@ WebGL2 が使えない環境でも地図を表示できるようにしました�
   - `<script>` のクエリ（`geolonia-api-key` など）と、`nonce`、`crossorigin`、`referrerpolicy` は `embed-webgl1.js` に引き継ぎます。`integrity` は `embed` にしか効きません。
   - 通常の `<script>` で読み込んだときは、`embed-webgl1.js` が `embed` の直後に動くので、続くインラインスクリプトからこれまでどおり `geolonia.Map` を使えます。
   - `async`、`defer`、JavaScript で足した `<script>` のときは、`embed-webgl1.js` を非同期で読み込みます。このとき `embed-webgl1.js` は `embed` の後に続くスクリプトより後に動くことがあり、たとえば `defer` の `plugins/address.js` は `data-address` を無視します。WebGL2 が使えない環境で `data-address` を使うページは、`embed` を通常の `<script>` で読み込んでください。
+  - `<script type="module">` で読み込んだときは、`document.currentScript` が無いため `embed-webgl1.js` の場所が分からず、`console.error` を出して地図を表示しません。WebGL2 が使えない環境に対応するページは、`type="module"` を付けずに読み込んでください。
   - WebGL2 が使えない環境では、v5 と v6 の差がそのまま見えます。たとえば、コンストラクタの `transformStyle` は v5 では使われません。差の一覧は maps-core の README の「[Using MapLibre GL JS v5](https://github.com/geolonia/maps-core#using-maplibre-gl-js-v5)」にあります。
   - ファイルを自分で配信している場合は、`embed-webgl1.js` を `embed` と同じ場所に置いてください。npm の `dist/embed.js`（unpkg や jsDelivr で配信されるもの）と `@geolonia/embed/core` は、これまでどおり v6 だけで動き、振り分けません。
-- **Feature**: 同梱する maps-core 0.10.0 で、JavaScript で地図を作るときに、`geolonia.Map` のオプション `apiUrl` を指定できるようになりました（[geolonia/maps-core#204](https://github.com/geolonia/maps-core/pull/204)）。`.geolonia` の要素の属性（`data-api-url`）からは、まだ指定できません（[#617](https://github.com/geolonia/embed/issues/617)）。Geolonia API のベース URL（stage を含む。例 `http://localhost:8765/v1`）を指定すると、`/sources` をその URL から取得します。省略したときの取得先は変わりません。
+- **Feature**: 同梱する maps-core 0.10.1（`apiUrl` は 0.10.0 で追加）では、JavaScript で地図を作るときに、`geolonia.Map` のオプション `apiUrl` を指定できるようになりました（[geolonia/maps-core#204](https://github.com/geolonia/maps-core/pull/204)）。`.geolonia` の要素の属性（`data-api-url`）からは、まだ指定できません（[#617](https://github.com/geolonia/embed/issues/617)）。Geolonia API のベース URL（stage を含む。例 `http://localhost:8765/v1`）を指定すると、`/sources` をその URL から取得します。省略したときの取得先は変わりません。
 
 ### v6.2.0
 
