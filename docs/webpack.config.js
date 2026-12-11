@@ -1,9 +1,11 @@
 const configs = require('../webpack.config')
-const embedConfig = configs.find((c) => c.name === 'embed')
+const embedCdnConfig = configs.find((c) => c.name === 'embed-cdn')
+const embedWebgl1Config = configs.find((c) => c.name === 'embed-webgl1')
 const addressPluginConfig = configs.find((c) => c.name === 'plugin-address')
 
-// docs/ (dev サーバーの配信元) へ出力する。embed は `embed`、プラグインは
-// `plugins/address.js`。embed-core は dev サーバーでは使わない。
+// docs/ (dev サーバーの配信元) へ出力する。CDN と同じく、`embed` は WebGL2 の有無で
+// v6 と `embed-webgl1.js` (v5) を切り替える入口。プラグインは `plugins/address.js`。
+// embed-core は dev サーバーでは使わない。
 const dev = {
   mode: 'development',
   devtool: 'inline-source-map',
@@ -11,10 +13,11 @@ const dev = {
 
 module.exports = [
   {
-    ...embedConfig,
+    ...embedCdnConfig,
     ...dev,
+    dependencies: undefined,
     output: {
-      ...embedConfig.output,
+      ...embedCdnConfig.output,
       path: __dirname,
       filename: 'embed',
       clean: false,
@@ -25,6 +28,16 @@ module.exports = [
       },
       open: true,
       port: 3000,
+    },
+  },
+  {
+    ...embedWebgl1Config,
+    ...dev,
+    dependencies: undefined,
+    output: {
+      ...embedWebgl1Config.output,
+      path: __dirname,
+      clean: false,
     },
   },
   {
