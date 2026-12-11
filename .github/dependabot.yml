@@ -25,12 +25,6 @@ updates:
       - dependency-name: '*'
         update-types:
           - version-update:semver-major
-      # maplibre-gl-v5 は `npm:maplibre-gl@5` の別名で、WebGL2 が無い環境向けの
-      # embed-webgl1.js に入れる (#613)。v6 にすると意味が無くなるので、上の ignore を
-      # 外しても major には上げない。security updates はこの ignore に関係なく出る。
-      - dependency-name: 'maplibre-gl-v5'
-        update-types:
-          - version-update:semver-major
     groups:
       # 残る minor / patch は週 1 本の PR にまとめる。security updates は
       # グループに入らず個別のまま (groups の既定は applies-to: version-updates)。

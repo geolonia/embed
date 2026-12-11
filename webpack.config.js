@@ -227,6 +227,8 @@ const embedCdnConfig = {
  * 向ける。`@geolonia/maps-core` の import と CSS の import もこの alias を通る。
  * v5 の配布物は worker を内蔵しているので、v6 用の worker は埋め込まない
  * （`src/lib/maplibre-worker.ts` は空文字なら何もしない）。
+ *
+ * `maplibre-gl-v5` は v5 のまま保つこと。v6 に上げると WebGL1 では動かなくなる。
  */
 const maplibreV5Dir = path.dirname(require.resolve('maplibre-gl-v5/package.json'));
 const embedWebgl1Config = {
