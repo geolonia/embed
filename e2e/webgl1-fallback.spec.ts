@@ -1,5 +1,5 @@
 import { test, expect, Page } from '@playwright/test';
-import { TEST_URL, mockGeoloniaTiles, recordRequests, waitForMapLoad } from './helper';
+import { TEST_URL, mockGeoloniaTiles, recordRequests, waitForStyleLoad } from './helper';
 
 /**
  * CDN の `embed` は、WebGL2 が使えないと MapLibre GL JS v5 で作った `embed-webgl1.js` を
@@ -29,7 +29,7 @@ test.describe('WebGL1 へのフォールバック', () => {
     const requests = recordRequests(page, isWebGL1Bundle);
 
     await page.goto(`${TEST_URL}/webgl1.html`);
-    await waitForMapLoad(page, '#map');
+    await waitForStyleLoad(page, '#map');
 
     expect(requests).toHaveLength(1);
     expect(new URL(requests[0]).searchParams.get('geolonia-api-key')).toBe('YOUR-API-KEY');
@@ -46,7 +46,7 @@ test.describe('WebGL1 へのフォールバック', () => {
     const syncResult = await page.evaluate(() => (window as any).syncResult);
     expect(syncResult.hasMap).toBe(true);
     expect(syncResult.version).toMatch(/^5\./);
-    await waitForMapLoad(page, '#js-map');
+    await waitForStyleLoad(page, '#js-map');
   });
 
   test('async で読み込まれても、v5 版を読み込んで地図を描く', async ({ page }) => {
@@ -55,7 +55,7 @@ test.describe('WebGL1 へのフォールバック', () => {
     const requests = recordRequests(page, isWebGL1Bundle);
 
     await page.goto(`${TEST_URL}/webgl1-async.html`);
-    await waitForMapLoad(page, '#map');
+    await waitForStyleLoad(page, '#map');
 
     expect(requests).toHaveLength(1);
     expect(await getVersion(page)).toMatch(/^5\./);
@@ -66,7 +66,7 @@ test.describe('WebGL1 へのフォールバック', () => {
     const requests = recordRequests(page, isWebGL1Bundle);
 
     await page.goto(`${TEST_URL}/webgl1.html`);
-    await waitForMapLoad(page, '#map');
+    await waitForStyleLoad(page, '#map');
 
     expect(requests).toHaveLength(0);
     expect(await getVersion(page)).toMatch(/^6\./);
