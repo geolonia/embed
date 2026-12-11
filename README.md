@@ -45,7 +45,8 @@ Or
 The bundled MapLibre GL JS v6 requires WebGL 2. When the browser cannot create a WebGL 2 context, the CDN `embed` does not start the v6 build. Instead it loads `embed-webgl1.js` from the same directory, a build of the same embed with MapLibre GL JS v5, which also runs on WebGL 1. The query string of the `<script>` (such as `geolonia-api-key`) and its `nonce`, `crossorigin` and `referrerpolicy` attributes are passed on to it.
 
 - With a plain `<script>`, `embed-webgl1.js` runs right after `embed`, so an inline script that follows can use `geolonia.Map` as usual.
-- With `async`, `defer` or a script added by JavaScript, `embed-webgl1.js` is loaded asynchronously.
+- With `async`, `defer` or a script added by JavaScript, `embed-webgl1.js` is loaded asynchronously. It can run after scripts that follow `embed`. For example, a deferred `plugins/address.js` then runs before `geolonia` exists, and `data-address` is ignored (see **Load order** in [data-address attribute (plugin)](#data-address-attribute-plugin)).
+- An `integrity` attribute on the `<script>` covers `embed` only. `embed-webgl1.js` is loaded without it.
 - If you host the files yourself, put `embed-webgl1.js` next to `embed`.
 - `dist/embed.js` (what `@geolonia/embed` imports, also served by unpkg and jsDelivr) and `@geolonia/embed/core` always use MapLibre GL JS v6 and do not fall back.
 
@@ -240,7 +241,7 @@ How it behaves:
 - **Marker and popup**: a marker is placed only when the address was read down to a town or finer; for a prefecture or a city, the painted area shows the place instead. The marker and popup work the same as with `data-lat` / `data-lng`. When the position is the town's representative point and it lies outside the painted town area (the two come from different sources and can disagree, for example along rivers), the marker is placed inside the area instead. `data-marker`, `data-marker-color`, `data-custom-marker`, `data-custom-marker-offset`, `data-open-popup`, and the HTML inside the container (the popup body) all work.
 - **Both `data-lat`/`data-lng` and `data-address`**: when both `data-lat` and `data-lng` are set, the coordinates win and `data-address` is ignored. If only one of them is set, the address is used.
 - **Failure**: when the address is not found or the address data does not answer within 10 seconds, the map stays at its default view with no marker, and `[Geolonia] data-address: ...` is logged with `console.error`. The result is also written to the container as `data-address-status`: `ok`, `not-found` or `error`. When a later value of `data-address` fails, the area and marker of the previous address stay as they were.
-- **Load order**: the plugin has to be registered before `DOMContentLoaded`. A plain `<script>` or `defer` works. With `async`, a map that has already been created does not run the plugin.
+- **Load order**: the plugin has to be registered before `DOMContentLoaded`. A plain `<script>` or `defer` works. With `async`, a map that has already been created does not run the plugin. In a browser without WebGL 2, load `embed` with a plain `<script>` (see [Browsers without WebGL 2](#browsers-without-webgl-2)); with `defer`, `[Geolonia] plugins/address.js must be loaded after embed.` is logged and `data-address` is ignored.
 - **Not combined with `data-geojson`, `data-mask` or `data-simple-vector`**: those fit the view to their own extent, and whichever finishes later decides the view.
 
 You can see more examples at [https://geolonia.github.io/embed/](https://geolonia.github.io/embed/).
