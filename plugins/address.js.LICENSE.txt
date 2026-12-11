@@ -1,0 +1,11 @@
+/* @license
+Papa Parse
+v5.7.0
+https://github.com/mholt/PapaParse
+License: MIT
+*/
+
+/**
+* @geolonia/normalize-japanese-addresses v3.2.0
+* @license MIT. https://github.com/geolonia/normalize-japanese-addresses/blob/master/LICENSE
+*/
