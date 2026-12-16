@@ -540,6 +540,13 @@ describe('範囲の色 (data-address-color)', () => {
     expect(warn).toHaveBeenCalledTimes(2);
   });
 
+  it('MapLibre が読めなかった値は、次からは MapLibre に渡さずに既定の色にする', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const { map } = colorMap();
+    await drawArea(map, area, ADMINS_ATTRIBUTION, 'lab(70% 5 5)');
+    expect(areaColor('lab(70% 5 5)')).toBe(DEFAULT_AREA_COLOR);
+  });
+
   it('指定した色で塗りと輪郭線を描く', async () => {
     const { map, layers } = colorMap();
     await drawArea(map, area, ADMINS_ATTRIBUTION, '#E4402F');

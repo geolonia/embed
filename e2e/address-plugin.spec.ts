@@ -104,8 +104,7 @@ test.describe('data-address プラグイン', () => {
     await status(page, 'map-color');
     await expect.poll(() => areaColors(page, 'map-color')).toEqual(['#E4402F', '#E4402F']);
     // 属性を書かない地図は既定の色のまま
-    await status(page, 'map-address');
-    expect(await areaColors(page, 'map-address')).toEqual(['#1e6ec8', '#1e6ec8']);
+    await expect.poll(() => areaColors(page, 'map-address')).toEqual(['#1e6ec8', '#1e6ec8']);
 
     const setColor = (color: string) =>
       page.evaluate((c) => {

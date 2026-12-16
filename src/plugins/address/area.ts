@@ -367,12 +367,15 @@ const removeArea = (map: GeoloniaMap): void => {
 /** `data-address-color` を書かないときの、範囲の塗りと輪郭線の色。 */
 export const DEFAULT_AREA_COLOR = '#1e6ec8';
 
-/** 警告を出した値。住所を書き換えるたびに同じ値の警告が並ばないように、値ごとに 1 回だけ出す。 */
-const warnedColors = new Set<string>();
+/**
+ * 色として使えなかった値。{@link areaColor} はこの値をすぐ既定の色にするので、住所を書き換えるたびに
+ * 同じ値を MapLibre に渡して（MapLibre の `console.error` と）警告が並ぶことはない。警告は値ごとに 1 回。
+ */
+const rejectedColors = new Set<string>();
 
 const warnColor = (value: string, reason: string): void => {
-  if (warnedColors.has(value)) return;
-  warnedColors.add(value);
+  if (rejectedColors.has(value)) return;
+  rejectedColors.add(value);
   const shown = value.length > 80 ? `${value.slice(0, 80)}...` : value;
   // eslint-disable-next-line no-console
   console.warn(
@@ -387,7 +390,7 @@ const warnColor = (value: string, reason: string): void => {
  */
 export const areaColor = (value: string | undefined): string => {
   const trimmed = String(value ?? '').trim();
-  if (!trimmed) return DEFAULT_AREA_COLOR;
+  if (!trimmed || rejectedColors.has(trimmed)) return DEFAULT_AREA_COLOR;
   if (
     typeof CSS !== 'undefined' &&
     typeof CSS.supports === 'function' &&
