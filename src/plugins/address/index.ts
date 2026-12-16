@@ -11,7 +11,9 @@ import {
   ADMINS_ATTRIBUTION,
   E_STAT_ATTRIBUTION,
   areaBounds,
+  areaColor,
   drawArea,
+  setAreaColor,
   fetchAdmin,
   fetchPref,
   fetchTowns,
@@ -241,7 +243,12 @@ export const placeByAddress = async (
 
     placement.marker?.remove();
     placement.marker = undefined;
-    void drawArea(map, area, attribution);
+    void drawArea(
+      map,
+      area,
+      attribution,
+      areaColor(target.dataset.addressColor),
+    );
     moveTo(map, target, result, pin, bounds, !first);
     if (result.matchedLevel >= 3) {
       // 前のマーカーの remove() は要素を DOM から外すので、最初に見つけた要素を使い回す。
@@ -276,12 +283,17 @@ export const addressPlugin: EmbedPlugin<{ address?: string }> = (
 ) => {
   void placeByAddress(map, target, atts);
   // `data-address` を書き換えると、その住所へ動き直す（インクリメンタル検索用）。
-  const observer = new MutationObserver(() => {
-    void placeByAddress(map, target, atts);
+  // `data-address-color` だけを書き換えたら、住所は調べ直さず、描いている範囲の色を変える。
+  const observer = new MutationObserver((records) => {
+    if (records.some((r) => r.attributeName === 'data-address')) {
+      void placeByAddress(map, target, atts);
+    } else {
+      setAreaColor(map, areaColor(target.dataset.addressColor));
+    }
   });
   observer.observe(target, {
     attributes: true,
-    attributeFilter: ['data-address'],
+    attributeFilter: ['data-address', 'data-address-color'],
   });
   map.once('remove', () => observer.disconnect());
 };

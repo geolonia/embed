@@ -364,6 +364,52 @@ const removeArea = (map: GeoloniaMap): void => {
   if (map.getSource(SOURCE_ID)) map.removeSource(SOURCE_ID);
 };
 
+/** `data-address-color` を書かないときの、範囲の塗りと輪郭線の色。 */
+export const DEFAULT_AREA_COLOR = '#1e6ec8';
+
+const warnColor = (value: string, reason: string): void => {
+  const shown = value.length > 80 ? `${value.slice(0, 80)}...` : value;
+  // eslint-disable-next-line no-console
+  console.warn(
+    `[Geolonia] data-address-color: ignored "${shown}", ${reason} The default color is used.`,
+  );
+};
+
+/**
+ * `data-address-color` の値を、範囲を描く色にする。空なら既定の色。
+ * ブラウザが CSS の色として読めない値は、警告を出して既定の色にする。
+ * CSS では読めても MapLibre が読めない色（`lab()`、`color-mix()` など）は、描くときに {@link applyArea} が確かめる。
+ */
+export const areaColor = (value: string | undefined): string => {
+  const trimmed = String(value ?? '').trim();
+  if (!trimmed) return DEFAULT_AREA_COLOR;
+  if (
+    typeof CSS !== 'undefined' &&
+    typeof CSS.supports === 'function' &&
+    !CSS.supports('color', trimmed)
+  ) {
+    warnColor(trimmed, 'it is not a CSS color.');
+    return DEFAULT_AREA_COLOR;
+  }
+  return trimmed;
+};
+
+/**
+ * 描いている範囲の色を変える。範囲を描いていなければ何もしない。
+ * MapLibre が読めない色は、`setPaintProperty` が値を変えずに終わるので、警告を出して既定の色にする。
+ */
+const paintArea = (map: GeoloniaMap, color: string): void => {
+  if (!map.getLayer(FILL_ID)) return;
+  if (map.getPaintProperty(FILL_ID, 'fill-color') === color) return;
+  map.setPaintProperty(FILL_ID, 'fill-color', color);
+  if (map.getPaintProperty(FILL_ID, 'fill-color') !== color) {
+    warnColor(color, 'MapLibre GL JS cannot read it as a color.');
+    if (color !== DEFAULT_AREA_COLOR) paintArea(map, DEFAULT_AREA_COLOR);
+    return;
+  }
+  map.setPaintProperty(LINE_ID, 'line-color', color);
+};
+
 const applyArea = (
   map: GeoloniaMap,
   fc: FeatureCollection<Polygon> | undefined,
@@ -376,29 +422,49 @@ const applyArea = (
   }
   const source = map.getSource(SOURCE_ID) as
     { setData?: (d: unknown) => void; attribution?: string } | undefined;
-  if (source?.setData && source.attribution === attribution) {
+  if (
+    source?.setData &&
+    source.attribution === attribution &&
+    map.getLayer(FILL_ID)
+  ) {
     source.setData(fc);
+    paintArea(map, color);
     return;
   }
   removeArea(map);
   map.addSource(SOURCE_ID, { type: 'geojson', data: fc, attribution });
-  map.addLayer({
-    id: FILL_ID,
-    type: 'fill',
-    source: SOURCE_ID,
-    paint: { 'fill-color': color, 'fill-opacity': 0.15 },
-  });
-  map.addLayer({
-    id: LINE_ID,
-    type: 'line',
-    source: SOURCE_ID,
-    paint: { 'line-color': color, 'line-width': 2 },
-  });
+  // MapLibre は読めない色の層を足さずに終わる（例外は投げない）ので、足せなければ既定の色で足し直す。
+  for (const c of color === DEFAULT_AREA_COLOR
+    ? [color]
+    : [color, DEFAULT_AREA_COLOR]) {
+    map.addLayer({
+      id: FILL_ID,
+      type: 'fill',
+      source: SOURCE_ID,
+      paint: { 'fill-color': c, 'fill-opacity': 0.15 },
+    });
+    if (map.getLayer(FILL_ID)) {
+      map.addLayer({
+        id: LINE_ID,
+        type: 'line',
+        source: SOURCE_ID,
+        paint: { 'line-color': c, 'line-width': 2 },
+      });
+      return;
+    }
+    warnColor(c, 'MapLibre GL JS cannot read it as a color.');
+  }
 };
 
 /** スタイルがまだ読めていないときに MapLibre が投げる例外か。 */
 const isStyleNotLoaded = (e: unknown): boolean =>
   e instanceof Error && /not done loading/i.test(e.message);
+
+/**
+ * 地図ごとの、範囲を描く色。drawArea と setAreaColor が最後に受け取った色で、
+ * スタイルを待っている間に色を変えられても、待ち終えた drawArea はこの色で描く。
+ */
+const areaColors = new WeakMap<GeoloniaMap, string>();
 
 /** 地図ごとの、最後に呼ばれた drawArea の番号。古い呼び出しは描かずに終わる。 */
 const drawSeq = new WeakMap<GeoloniaMap, number>();
@@ -416,14 +482,15 @@ export const drawArea = async (
   map: GeoloniaMap,
   fc?: FeatureCollection<Polygon>,
   attribution?: string,
-  color = '#1e6ec8',
+  color = DEFAULT_AREA_COLOR,
 ): Promise<void> => {
   const seq = (drawSeq.get(map) ?? 0) + 1;
   drawSeq.set(map, seq);
+  areaColors.set(map, color);
   for (;;) {
     if (drawSeq.get(map) !== seq) return;
     try {
-      applyArea(map, fc, attribution, color);
+      applyArea(map, fc, attribution, areaColors.get(map) ?? color);
       return;
     } catch (e) {
       if (!isStyleNotLoaded(e)) {
@@ -437,5 +504,21 @@ export const drawArea = async (
     await new Promise<void>((resolve) => {
       map.once('styledata', () => resolve());
     });
+  }
+};
+
+/**
+ * 描いている範囲の色だけを変える（`data-address-color` を書き換えたとき）。
+ * 範囲をまだ描いていなければ、スタイルを待っている drawArea がこの色で描く。
+ */
+export const setAreaColor = (map: GeoloniaMap, color: string): void => {
+  areaColors.set(map, color);
+  try {
+    paintArea(map, color);
+  } catch (e) {
+    // eslint-disable-next-line no-console
+    console.warn(
+      `[Geolonia] data-address-color: failed to change the color (${e instanceof Error ? e.message : String(e)})`,
+    );
   }
 };

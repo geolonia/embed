@@ -1,11 +1,15 @@
-import { describe, it, expect, vi } from 'vitest';
+import { describe, it, expect, vi, afterEach } from 'vitest';
 import type { Feature, FeatureCollection, Polygon } from 'geojson';
 import type { GeoloniaMap } from '@geolonia/maps-core';
 import {
   ADMINS_ATTRIBUTION,
   E_STAT_ATTRIBUTION,
+  DEFAULT_AREA_COLOR,
+  SOURCE_ID,
+  areaColor,
   drawArea,
   getJson,
+  setAreaColor,
   inArea,
   labelPoint,
   townFor,
@@ -248,6 +252,33 @@ describe('inArea', () => {
   });
 });
 
+/**
+ * 地図の層のフェイク。MapLibre と同じく、読めない色（ここでは `lab(` で始まる値）の層は
+ * 足さずに終わり、`setPaintProperty` は値を変えずに終わる（どちらも例外は投げない）。
+ */
+const fakeLayers = () => {
+  const layers = new Map<string, Record<string, unknown>>();
+  const readable = (paint: Record<string, unknown>) =>
+    Object.values(paint).every(
+      (v) => typeof v !== 'string' || !v.startsWith('lab('),
+    );
+  return {
+    layers,
+    api: {
+      addLayer: vi.fn((l: { id: string; paint: Record<string, unknown> }) => {
+        if (readable(l.paint)) layers.set(l.id, { ...l.paint });
+      }),
+      getLayer: (id: string) => (layers.has(id) ? { id } : undefined),
+      removeLayer: vi.fn((id: string) => layers.delete(id)),
+      getPaintProperty: (id: string, name: string) => layers.get(id)?.[name],
+      setPaintProperty: vi.fn((id: string, name: string, value: unknown) => {
+        const paint = layers.get(id);
+        if (paint && readable({ [name]: value })) paint[name] = value;
+      }),
+    },
+  };
+};
+
 describe('drawArea', () => {
   const fakeMap = () => {
     type Src = {
@@ -256,8 +287,9 @@ describe('drawArea', () => {
       setData: (d: unknown) => void;
     };
     const sources = new Map<string, Src>();
-    const layers = new Set<string>();
+    const { layers, api } = fakeLayers();
     const map = {
+      ...api,
       isStyleLoaded: () => true,
       getSource: (id: string) => sources.get(id),
       addSource: vi.fn(
@@ -272,9 +304,6 @@ describe('drawArea', () => {
         },
       ),
       removeSource: vi.fn((id: string) => sources.delete(id)),
-      addLayer: vi.fn((l: { id: string }) => layers.add(l.id)),
-      getLayer: (id: string) => (layers.has(id) ? { id } : undefined),
-      removeLayer: vi.fn((id: string) => layers.delete(id)),
     };
     return { map: map as unknown as GeoloniaMap, raw: map, sources, layers };
   };
@@ -331,10 +360,11 @@ describe('drawArea の競合', () => {
       setData: (d: unknown) => void;
     };
     const sources = new Map<string, Src>();
-    const layers = new Set<string>();
+    const { layers, api } = fakeLayers();
     let styleReady = false;
     const handlers: Record<string, (() => void)[]> = {};
     const map = {
+      ...api,
       isStyleLoaded: () => false,
       once: (ev: string, cb: () => void) => {
         (handlers[ev] ??= []).push(cb);
@@ -355,9 +385,6 @@ describe('drawArea の競合', () => {
         sources.set(id, src);
       },
       removeSource: (id: string) => sources.delete(id),
-      addLayer: (l: { id: string }) => layers.add(l.id),
-      getLayer: (id: string) => (layers.has(id) ? { id } : undefined),
-      removeLayer: (id: string) => layers.delete(id),
     };
     const emit = (ev: string) => {
       const hs = handlers[ev] ?? [];
@@ -367,6 +394,7 @@ describe('drawArea の競合', () => {
     return {
       map: map as unknown as GeoloniaMap,
       sources,
+      layers,
       ready: () => {
         styleReady = true;
         emit('styledata');
@@ -405,6 +433,16 @@ describe('drawArea の競合', () => {
     expect(src.attribution).toBe(E_STAT_ATTRIBUTION);
   });
 
+  it('スタイルを待っている間に色を変えたら、待ち終えた後は変えた色で描く', async () => {
+    const { map, layers, ready } = busyMap();
+    const p = drawArea(map, a, ADMINS_ATTRIBUTION, '#ff0000');
+    setAreaColor(map, '#00aa00');
+    ready();
+    await p;
+    expect(layers.get(`${SOURCE_ID}-fill`)?.['fill-color']).toBe('#00aa00');
+    expect(layers.get(`${SOURCE_ID}-line`)?.['line-color']).toBe('#00aa00');
+  });
+
   it('最後の呼び出しが「消す」なら、前の範囲は残らない', async () => {
     const { map, sources, ready } = busyMap();
     const p1 = drawArea(map, a, ADMINS_ATTRIBUTION);
@@ -440,5 +478,104 @@ describe('getJson', () => {
       vi.unstubAllGlobals();
       vi.useRealTimers();
     }
+  });
+});
+
+describe('範囲の色 (data-address-color)', () => {
+  const FILL = `${SOURCE_ID}-fill`;
+  const LINE = `${SOURCE_ID}-line`;
+  const colorMap = () => {
+    const sources = new Map<
+      string,
+      { attribution?: string; setData: (d: unknown) => void }
+    >();
+    const { layers, api } = fakeLayers();
+    const map = {
+      ...api,
+      getSource: (id: string) => sources.get(id),
+      addSource: (id: string, spec: { attribution?: string }) => {
+        sources.set(id, { ...spec, setData: () => undefined });
+      },
+      removeSource: (id: string) => sources.delete(id),
+    };
+    return { map: map as unknown as GeoloniaMap, layers };
+  };
+  const colors = (layers: Map<string, Record<string, unknown>>) => [
+    layers.get(FILL)?.['fill-color'],
+    layers.get(LINE)?.['line-color'],
+  ];
+  const area = fc(square(0, 0, 1, ueno));
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  it('areaColor: 空なら既定の色、前後の空白は取り除く', () => {
+    expect(areaColor(undefined)).toBe(DEFAULT_AREA_COLOR);
+    expect(areaColor('  ')).toBe(DEFAULT_AREA_COLOR);
+    expect(areaColor(' #E4402F ')).toBe('#E4402F');
+  });
+
+  it('areaColor: CSS の色として読めない値は警告を出して既定の色にする', () => {
+    vi.stubGlobal('CSS', {
+      supports: (prop: string, value: string) =>
+        prop === 'color' && value !== 'not-a-color',
+    });
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    expect(areaColor('not-a-color')).toBe(DEFAULT_AREA_COLOR);
+    expect(areaColor('rebeccapurple')).toBe('rebeccapurple');
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(warn.mock.calls[0][0]).toContain('data-address-color');
+  });
+
+  it('指定した色で塗りと輪郭線を描く', async () => {
+    const { map, layers } = colorMap();
+    await drawArea(map, area, ADMINS_ATTRIBUTION, '#E4402F');
+    expect(colors(layers)).toEqual(['#E4402F', '#E4402F']);
+    expect(layers.get(FILL)?.['fill-opacity']).toBe(0.15);
+  });
+
+  it('色を省くと既定の色で描く', async () => {
+    const { map, layers } = colorMap();
+    await drawArea(map, area, ADMINS_ATTRIBUTION);
+    expect(colors(layers)).toEqual([DEFAULT_AREA_COLOR, DEFAULT_AREA_COLOR]);
+  });
+
+  it('MapLibre が読めない色なら、警告を出して既定の色で描く（範囲は消えない）', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const { map, layers } = colorMap();
+    await drawArea(map, area, ADMINS_ATTRIBUTION, 'lab(50% 40 59)');
+    expect(colors(layers)).toEqual([DEFAULT_AREA_COLOR, DEFAULT_AREA_COLOR]);
+    expect(warn).toHaveBeenCalledTimes(1);
+  });
+
+  it('出典が同じまま色だけ違う範囲を描くと、色も変える', async () => {
+    const { map, layers } = colorMap();
+    await drawArea(map, area, ADMINS_ATTRIBUTION, '#E4402F');
+    await drawArea(map, area, ADMINS_ATTRIBUTION, '#00aa00');
+    expect(colors(layers)).toEqual(['#00aa00', '#00aa00']);
+  });
+
+  it('setAreaColor: 描いている範囲の塗りと輪郭線の色を変える', async () => {
+    const { map, layers } = colorMap();
+    await drawArea(map, area, ADMINS_ATTRIBUTION);
+    setAreaColor(map, '#E4402F');
+    expect(colors(layers)).toEqual(['#E4402F', '#E4402F']);
+  });
+
+  it('setAreaColor: 範囲を描いていなければ何もしない', () => {
+    const { map, layers } = colorMap();
+    setAreaColor(map, '#E4402F');
+    expect(layers.size).toBe(0);
+  });
+
+  it('setAreaColor: MapLibre が読めない色なら、警告を出して既定の色にする', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const { map, layers } = colorMap();
+    await drawArea(map, area, ADMINS_ATTRIBUTION, '#E4402F');
+    setAreaColor(map, 'lab(50% 40 59)');
+    expect(colors(layers)).toEqual([DEFAULT_AREA_COLOR, DEFAULT_AREA_COLOR]);
+    expect(warn).toHaveBeenCalledTimes(1);
   });
 });
