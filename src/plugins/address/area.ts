@@ -367,7 +367,12 @@ const removeArea = (map: GeoloniaMap): void => {
 /** `data-address-color` を書かないときの、範囲の塗りと輪郭線の色。 */
 export const DEFAULT_AREA_COLOR = '#1e6ec8';
 
+/** 警告を出した値。住所を書き換えるたびに同じ値の警告が並ばないように、値ごとに 1 回だけ出す。 */
+const warnedColors = new Set<string>();
+
 const warnColor = (value: string, reason: string): void => {
+  if (warnedColors.has(value)) return;
+  warnedColors.add(value);
   const shown = value.length > 80 ? `${value.slice(0, 80)}...` : value;
   // eslint-disable-next-line no-console
   console.warn(

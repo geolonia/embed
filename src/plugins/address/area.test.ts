@@ -529,6 +529,17 @@ describe('範囲の色 (data-address-color)', () => {
     expect(warn.mock.calls[0][0]).toContain('data-address-color');
   });
 
+  it('同じ値の警告は 1 回だけ出す（住所を書き換えるたびに並ばない）', () => {
+    vi.stubGlobal('CSS', {
+      supports: (_prop: string, value: string) => !value.startsWith('bad-'),
+    });
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    areaColor('bad-once');
+    areaColor('bad-once');
+    areaColor('bad-other');
+    expect(warn).toHaveBeenCalledTimes(2);
+  });
+
   it('指定した色で塗りと輪郭線を描く', async () => {
     const { map, layers } = colorMap();
     await drawArea(map, area, ADMINS_ATTRIBUTION, '#E4402F');
@@ -574,7 +585,8 @@ describe('範囲の色 (data-address-color)', () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const { map, layers } = colorMap();
     await drawArea(map, area, ADMINS_ATTRIBUTION, '#E4402F');
-    setAreaColor(map, 'lab(50% 40 59)');
+    // 警告は値ごとに 1 回なので、ほかのテストと違う値を使う
+    setAreaColor(map, 'lab(60% 10 10)');
     expect(colors(layers)).toEqual([DEFAULT_AREA_COLOR, DEFAULT_AREA_COLOR]);
     expect(warn).toHaveBeenCalledTimes(1);
   });
