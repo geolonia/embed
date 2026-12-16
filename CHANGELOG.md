@@ -2,6 +2,30 @@
 
 ## @geolonia/embed
 
+### v6.4.0
+
+`data-address` が塗る範囲の色を指定できるようにし、`data-api-url` が地図の API の取得先に効くようにしました。同梱する `@geolonia/maps-core` を 0.10.3、`maplibre-gl` を 6.21.0 に上げ、出典表示のサニタイズを迂回できる問題を修正しています。
+
+- **Feature**: `data-address` プラグインが塗る範囲の色を、`data-address-color` で指定できるようにしました（[#624](https://github.com/geolonia/embed/pull/624)、[#623](https://github.com/geolonia/embed/issues/623)）。これまでは `#1e6ec8` の決め打ちでした。
+  ```html
+  <div class="geolonia" data-address="東京都台東区上野公園" data-address-color="#E4402F"></div>
+  ```
+  - 塗り（不透明度 15%）と輪郭線の両方に使います。省略したときは、これまでどおり `#1e6ec8` です。属性名は `data-marker-color`、`data-cluster-color`、`data-mask-color` に合わせました。
+  - MapLibre GL JS が読める色なら使えます（`#E4402F`、`rgb(228, 64, 47)`、`tomato` など）。
+  - 地図を作った後に `data-address-color` だけを書き換えると、住所は調べ直さずに、描いている範囲の色だけが変わります。
+  - 色として読めない値や、MapLibre GL JS が読めない値（`lab()`、`color-mix()` など）は、`console.warn` で警告して既定の色にします。警告は値ごとに 1 回だけです。
+- **Fix**: `.geolonia` の要素に書いた `data-api-url` が、地図の `/sources` の取得先に効くようになりました（[#622](https://github.com/geolonia/embed/pull/622)、[#603](https://github.com/geolonia/embed/issues/603)、[#617](https://github.com/geolonia/embed/issues/617)）。v6 では `attsToOptions` が maps-core の `apiUrl` に値を渡しておらず、属性を書いても取得先が変わりませんでした。6.3.0 の項の「`.geolonia` の要素の属性（`data-api-url`）からは、まだ指定できません」は、この状態のことです。
+  - 相対 URL（`/fake-api/v1` など）は、ページの URL を基準に絶対 URL にして渡します。v5 は相対 URL のまま取得していたので、同じオリジンの API を指す書き方がそのまま使えます。
+  - http(s) でない値（`javascript:` など）は `console.warn` で警告して渡しません。既定の API で地図を表示します。
+  - 属性を書かないときの取得先は変わりません。
+- **Fix**: 同梱する maps-core 0.10.3 で、出典のサニタイズを `body` という名前の要素で迂回できる問題が修正されました（[geolonia/maps-core#213](https://github.com/geolonia/maps-core/issues/213)、[#625](https://github.com/geolonia/embed/pull/625)）。
+  - **影響する版**: embed 6.1.1 / 6.2.0 / 6.3.0 です（maps-core 0.9.1 から 0.10.1 を同梱しています）。6.1.0 以前は、そもそも出典をサニタイズしていません。
+  - **条件**: 第三者のスタイルや TileJSON の `attribution` など、信頼できない出典を表示する場合です。`customAttribution` と `data-raster-tiles-attribution` も同じ処理を通ります。自分で書いた出典だけを表示する場合は影響を受けません。
+  - **ブラウザ**: WebKit と Firefox で、除去されずに残った要素のイベントハンドラーが動きます。Chromium では起きません。
+  - **対応**: CDN（`https://cdn.geolonia.com/embed/v6/embed`）から読み込んでいる場合は、こちらの配信差し替えで自動的に直ります。npm から入れて自前でバンドルしている場合は、`@geolonia/embed` を 6.4.0 に更新してください。
+  - MapLibre GL JS を更新しても直りません。maps-core は本家の出典コントロールを使っていないためです。
+- **Fix**: `@playwright/test` を `dependencies` から `devDependencies` へ移しました（[#628](https://github.com/geolonia/embed/pull/628)、[#627](https://github.com/geolonia/embed/issues/627)）。これまでは、npm から `@geolonia/embed` を入れた利用者も、E2E テストランナーである Playwright 本体を取得していました。実行時には読み込んでいないので、地図の挙動は変わりません。更新すると、利用者側の `node_modules` が小さくなり、`npm audit` や Dependabot alerts に embed と無関係な Playwright の指摘が出なくなります。
+
 ### v6.3.0
 
 WebGL2 が使えない環境でも地図を表示できるようにしました。同梱する `@geolonia/maps-core` を 0.10.1 に上げています。
