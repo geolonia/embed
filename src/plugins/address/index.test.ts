@@ -59,6 +59,7 @@ const registeredAtLoad = registerPlugin.mock.calls.map(([plugin]) => plugin);
 const makeMap = () => {
   const canvasContainer = document.createElement('div');
   let onRemove: (() => void) | undefined;
+  const layers = new Map<string, Record<string, unknown>>();
   const map = {
     jumpTo: vi.fn(),
     easeTo: vi.fn(),
@@ -67,9 +68,16 @@ const makeMap = () => {
     isStyleLoaded: () => true,
     getSource: () => undefined,
     addSource: vi.fn(),
-    addLayer: vi.fn(),
-    getLayer: () => undefined,
-    removeLayer: vi.fn(),
+    addLayer: vi.fn((l: { id: string; paint: Record<string, unknown> }) => {
+      layers.set(l.id, { ...l.paint });
+    }),
+    getLayer: (id: string) => (layers.has(id) ? { id } : undefined),
+    removeLayer: vi.fn((id: string) => layers.delete(id)),
+    getPaintProperty: (id: string, name: string) => layers.get(id)?.[name],
+    setPaintProperty: vi.fn((id: string, name: string, value: unknown) => {
+      const paint = layers.get(id);
+      if (paint) paint[name] = value;
+    }),
     removeSource: vi.fn(),
     getCanvasContainer: () => canvasContainer,
     once: vi.fn((event: string, cb: () => void) => {
@@ -81,6 +89,7 @@ const makeMap = () => {
     jumpTo: map.jumpTo,
     fitBounds: map.fitBounds,
     addSource: map.addSource,
+    layers,
     canvasContainer,
     remove: () => onRemove?.(),
   };
@@ -669,6 +678,101 @@ describe('placeByAddress', () => {
     expect(jumpTo).not.toHaveBeenCalled();
     expect(markers).toHaveLength(0);
     expect(target.dataset.addressStatus).toBeUndefined();
+  });
+});
+
+describe('範囲の色 (data-address-color)', () => {
+  const fill = (layers: Map<string, Record<string, unknown>>) =>
+    [...layers.entries()].find(([id]) => id.endsWith('-fill'))?.[1]?.[
+      'fill-color'
+    ];
+
+  it('data-address-color の色で範囲を描く', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          type: 'FeatureCollection',
+          features: [
+            {
+              type: 'Feature',
+              properties: {},
+              geometry: {
+                type: 'Polygon',
+                coordinates: [
+                  [
+                    [139, 35],
+                    [140, 35],
+                    [140, 36],
+                    [139, 36],
+                    [139, 35],
+                  ],
+                ],
+              },
+            },
+          ],
+        }),
+      ),
+    );
+    const { map, layers } = makeMap();
+    const target = makeTarget({
+      address: '東京都',
+      addressColor: '#E4402F',
+    });
+    const resolve = vi.fn().mockResolvedValue({
+      center: [139.77, 35.71],
+      level: 1,
+      matchedLevel: 1,
+      prefCode: '13',
+    });
+    await placeByAddress(map, target, atts(), resolve);
+    await vi.waitFor(() => expect(fill(layers)).toBe('#E4402F'));
+  });
+
+  it('data-address-color だけを書き換えると、住所は調べ直さず、描いている範囲の色を変える', async () => {
+    const { map, layers } = makeMap();
+    // 描いている範囲の代わりに、層を置いておく
+    layers.set('geolonia-address-area-fill', { 'fill-color': '#1e6ec8' });
+    layers.set('geolonia-address-area-line', { 'line-color': '#1e6ec8' });
+    const target = makeTarget({});
+    addressPlugin(map, target, atts());
+    const removeLayer = (map as unknown as { removeLayer: ReturnType<typeof vi.fn> })
+      .removeLayer;
+    // data-address が空なので、最初の呼び出しは範囲を消す。置き直す。
+    layers.set('geolonia-address-area-fill', { 'fill-color': '#1e6ec8' });
+    layers.set('geolonia-address-area-line', { 'line-color': '#1e6ec8' });
+    const removed = removeLayer.mock.calls.length;
+
+    target.dataset.addressColor = '#E4402F';
+    await vi.waitFor(() => expect(fill(layers)).toBe('#E4402F'));
+    expect(layers.get('geolonia-address-area-line')?.['line-color']).toBe(
+      '#E4402F',
+    );
+    // 住所を調べ直していれば、空の住所の処理が範囲を消す
+    expect(removeLayer.mock.calls.length).toBe(removed);
+  });
+});
+
+describe('data-address と data-address-color を同時に書き換えたとき', () => {
+  it('住所が見つからなくても、残った範囲の色は新しい色になる', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('offline'));
+    const { map, layers } = makeMap();
+    const target = makeTarget({});
+    addressPlugin(map, target, atts());
+    // 前の住所で描いた範囲の代わりに、層を置いておく（空の住所の最初の処理が消した後）
+    layers.set('geolonia-address-area-fill', { 'fill-color': '#1e6ec8' });
+    layers.set('geolonia-address-area-line', { 'line-color': '#1e6ec8' });
+
+    target.dataset.address = 'あいうえお';
+    target.dataset.addressColor = '#E4402F';
+    await vi.waitFor(() =>
+      expect(layers.get('geolonia-address-area-fill')?.['fill-color']).toBe(
+        '#E4402F',
+      ),
+    );
+    expect(layers.get('geolonia-address-area-line')?.['line-color']).toBe(
+      '#E4402F',
+    );
   });
 });
 

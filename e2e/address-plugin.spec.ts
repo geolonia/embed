@@ -54,6 +54,17 @@ const drawnArea = async (page: Page, id: string) => {
   return handle.jsonValue();
 };
 
+/** 描いた範囲の、塗りと輪郭線の色。MapLibre が値として受け取った文字列を返す。 */
+const areaColors = (page: Page, id: string) =>
+  page.evaluate((sel) => {
+    const map = (document.querySelector(sel) as unknown as { geoloniaMap: { getLayer: (id: string) => unknown; getPaintProperty: (id: string, name: string) => unknown } }).geoloniaMap;
+    if (!map.getLayer('geolonia-address-area-fill')) return undefined;
+    return [
+      map.getPaintProperty('geolonia-address-area-fill', 'fill-color'),
+      map.getPaintProperty('geolonia-address-area-line', 'line-color'),
+    ];
+  }, `#${id}`);
+
 // 上野公園（level 3 の代表点）
 const UENO_PARK = { lng: 139.773549, lat: 35.715329 };
 
@@ -81,6 +92,31 @@ test.describe('data-address プラグイン', () => {
     expect(area?.attribution).toContain('e-Stat');
     await expect(page.locator('#map-address .maplibregl-ctrl-attrib')).toContainText('e-Stat');
     expect(await markerCount(page, 'map-address')).toBe(1);
+  });
+
+  test('data-address-color の色で範囲を描き、書き換えると色を変える。MapLibre が読めない色は既定の色にする', async ({ page }) => {
+    await mockAreas(page);
+    const warnings: string[] = [];
+    page.on('console', (msg) => {
+      if (msg.type() === 'warning') warnings.push(msg.text());
+    });
+    await page.goto(`${TEST_URL}/address.html`);
+    await status(page, 'map-color');
+    await expect.poll(() => areaColors(page, 'map-color')).toEqual(['#E4402F', '#E4402F']);
+    // 属性を書かない地図は既定の色のまま
+    await expect.poll(() => areaColors(page, 'map-address')).toEqual(['#1e6ec8', '#1e6ec8']);
+
+    const setColor = (color: string) =>
+      page.evaluate((c) => {
+        (document.querySelector('#map-color') as HTMLElement).dataset.addressColor = c;
+      }, color);
+    await setColor('rgb(0, 128, 0)');
+    await expect.poll(() => areaColors(page, 'map-color')).toEqual(['rgb(0, 128, 0)', 'rgb(0, 128, 0)']);
+
+    // CSS では読めるが MapLibre GL JS は読めない色
+    await setColor('lab(50% 40 59)');
+    await expect.poll(() => areaColors(page, 'map-color')).toEqual(['#1e6ec8', '#1e6ec8']);
+    expect(warnings.some((w) => w.includes('data-address-color'))).toBe(true);
   });
 
   test('data-address を続けて書き換えても、最後の住所の範囲と出典が残る', async ({ page }) => {
