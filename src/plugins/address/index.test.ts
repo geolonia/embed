@@ -752,6 +752,30 @@ describe('範囲の色 (data-address-color)', () => {
   });
 });
 
+describe('data-address と data-address-color を同時に書き換えたとき', () => {
+  it('住所が見つからなくても、残った範囲の色は新しい色になる', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('offline'));
+    const { map, layers } = makeMap();
+    const target = makeTarget({});
+    addressPlugin(map, target, atts());
+    // 前の住所で描いた範囲の代わりに、層を置いておく（空の住所の最初の処理が消した後）
+    layers.set('geolonia-address-area-fill', { 'fill-color': '#1e6ec8' });
+    layers.set('geolonia-address-area-line', { 'line-color': '#1e6ec8' });
+
+    target.dataset.address = 'あいうえお';
+    target.dataset.addressColor = '#E4402F';
+    await vi.waitFor(() =>
+      expect(layers.get('geolonia-address-area-fill')?.['fill-color']).toBe(
+        '#E4402F',
+      ),
+    );
+    expect(layers.get('geolonia-address-area-line')?.['line-color']).toBe(
+      '#E4402F',
+    );
+  });
+});
+
 describe('登録', () => {
   it('読み込むと registerPlugin に addressPlugin を渡す', () => {
     expect(registeredAtLoad).toEqual([addressPlugin]);

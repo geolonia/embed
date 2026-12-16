@@ -498,7 +498,8 @@ export const drawArea = async (
   for (;;) {
     if (drawSeq.get(map) !== seq) return;
     try {
-      applyArea(map, fc, attribution, areaColors.get(map) ?? color);
+      // 待っている間にほかの地図がこの色を使えないと分かったら、MapLibre に渡さず既定の色で描く。
+      applyArea(map, fc, attribution, areaColor(areaColors.get(map) ?? color));
       return;
     } catch (e) {
       if (!isStyleNotLoaded(e)) {
@@ -522,7 +523,7 @@ export const drawArea = async (
 export const setAreaColor = (map: GeoloniaMap, color: string): void => {
   areaColors.set(map, color);
   try {
-    paintArea(map, color);
+    paintArea(map, areaColor(color));
   } catch (e) {
     // eslint-disable-next-line no-console
     console.warn(

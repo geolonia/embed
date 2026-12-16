@@ -283,12 +283,16 @@ export const addressPlugin: EmbedPlugin<{ address?: string }> = (
 ) => {
   void placeByAddress(map, target, atts);
   // `data-address` を書き換えると、その住所へ動き直す（インクリメンタル検索用）。
-  // `data-address-color` だけを書き換えたら、住所は調べ直さず、描いている範囲の色を変える。
+  // `data-address-color` を書き換えたら、描いている範囲の色を変える。色だけなら住所は調べ直さない。
+  // 両方を同時に書き換えたときも、先に色を変える（住所が見つからず範囲が残っても新しい色になる）。
   const observer = new MutationObserver((records) => {
-    if (records.some((r) => r.attributeName === 'data-address')) {
-      void placeByAddress(map, target, atts);
-    } else {
+    const changed = (name: string) =>
+      records.some((r) => r.attributeName === name);
+    if (changed('data-address-color')) {
       setAreaColor(map, areaColor(target.dataset.addressColor));
+    }
+    if (changed('data-address')) {
+      void placeByAddress(map, target, atts);
     }
   });
   observer.observe(target, {

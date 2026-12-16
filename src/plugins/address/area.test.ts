@@ -395,6 +395,7 @@ describe('drawArea の競合', () => {
       map: map as unknown as GeoloniaMap,
       sources,
       layers,
+      addLayer: api.addLayer,
       ready: () => {
         styleReady = true;
         emit('styledata');
@@ -441,6 +442,28 @@ describe('drawArea の競合', () => {
     await p;
     expect(layers.get(`${SOURCE_ID}-fill`)?.['fill-color']).toBe('#00aa00');
     expect(layers.get(`${SOURCE_ID}-line`)?.['line-color']).toBe('#00aa00');
+  });
+
+  it('待っている間にほかの地図がその色を使えないと分かったら、MapLibre に渡さず既定の色で描く', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const { map, layers, addLayer, ready } = busyMap();
+    const p = drawArea(map, a, ADMINS_ATTRIBUTION, 'lab(80% 1 1)');
+    // ほかの地図が同じ値を拒む
+    const other = busyMap();
+    other.ready();
+    await drawArea(other.map, a, ADMINS_ATTRIBUTION, 'lab(80% 1 1)');
+    ready();
+    await p;
+    expect(layers.get(`${SOURCE_ID}-fill`)?.['fill-color']).toBe(
+      DEFAULT_AREA_COLOR,
+    );
+    const painted = addLayer.mock.calls.map(
+      ([l]) => (l as { paint: Record<string, unknown> }).paint,
+    );
+    expect(painted.some((p) => Object.values(p).includes('lab(80% 1 1)'))).toBe(
+      false,
+    );
+    vi.restoreAllMocks();
   });
 
   it('最後の呼び出しが「消す」なら、前の範囲は残らない', async () => {
