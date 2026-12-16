@@ -68,7 +68,7 @@
     "webpack-dev-server": "^6.0.0"
   },
   "dependencies": {
-    "@geolonia/maps-core": "^0.10.1",
+    "@geolonia/maps-core": "^0.10.3",
     "@playwright/test": "^1.61.1",
     "maplibre-gl": "6.21.0"
   }
