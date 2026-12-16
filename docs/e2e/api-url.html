@@ -1,0 +1,31 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="UTF-8">
+  <link rel="stylesheet" href="../style.css">
+  <meta name="viewport" content="initial-scale=1,maximum-scale=1,user-scalable=no" />
+  <title>@geolonia/embed - data-api-url</title>
+</head>
+<body>
+  <div class="example">
+    <h2>data-api-url</h2>
+    <div
+      id="with-api-url"
+      class="geolonia"
+      style="width: 400px; height: 300px;"
+      data-style="https://cdn.geolonia.com/style/api-url-test/ja.json"
+      data-api-url="/fake-api/v1"
+      data-lazy-loading="off"
+    ></div>
+    <h2>default</h2>
+    <div
+      id="default"
+      class="geolonia"
+      style="width: 400px; height: 300px;"
+      data-style="https://cdn.geolonia.com/style/api-url-test/ja.json"
+      data-lazy-loading="off"
+    ></div>
+  </div>
+  <script src="../embed?geolonia-api-key=YOUR-API-KEY"></script>
+</body>
+</html>

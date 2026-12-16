@@ -155,7 +155,10 @@ export type EmbedAttributes = {
    */
   key: string;
   /**
-   * `data-api-url`：Geolonia API のエンドポイントのベース URL。
+   * `data-api-url`：Geolonia API のエンドポイントのベース URL（stage を含む。
+   * 例 `http://localhost:8765/v1`）。指定すると、地図は `/sources` をこの URL
+   * から取得する。相対 URL はページの URL を基準にする。http(s) でない値は
+   * `console.warn` を出して無視し、既定の URL を使う。
    * @defaultValue `` `https://api.geolonia.com/${stage}` ``
    */
   apiUrl: string;

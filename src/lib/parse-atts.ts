@@ -381,6 +381,36 @@ const finiteNumber = (value: unknown): number | undefined => {
 };
 
 /**
+ * Convert `data-api-url` into maps-core's `apiUrl` option. Only an explicit
+ * attribute is passed, so maps-core still builds the default from the stage.
+ * A relative URL is resolved against the page, as v5 fetched it from the page's
+ * origin. maps-core throws on a value that is not an http(s) URL, which would
+ * stop the map from being created, so such a value is ignored with a
+ * `console.warn` and the map uses the default API.
+ */
+const apiUrlOption = (value: string | undefined): string | undefined => {
+  const trimmed = String(value ?? '').trim();
+  if (!trimmed) {
+    return undefined;
+  }
+  let url: URL | undefined;
+  try {
+    url = new URL(trimmed, document.baseURI);
+  } catch {
+    url = undefined;
+  }
+  if (!url || (url.protocol !== 'http:' && url.protocol !== 'https:')) {
+    const shown = trimmed.length > 80 ? `${trimmed.slice(0, 80)}...` : trimmed;
+    // eslint-disable-next-line no-console
+    console.warn(
+      `[Geolonia] data-api-url: ignored "${shown}", it is not an http(s) URL.`,
+    );
+    return undefined;
+  }
+  return url.href;
+};
+
+/**
  * Convert `data-raster-tiles` and its `-attribution` / `-opacity` / `-size` /
  * `-min-zoom` / `-max-zoom` attributes into maps-core's `rasterTiles` option.
  * The other attributes only apply when `data-raster-tiles` is present.
@@ -554,6 +584,10 @@ export const attsToOptions = (
   const stage = String(atts.stage || '');
   if (stage) {
     options.stage = stage;
+  }
+  const apiUrl = apiUrlOption(container.dataset?.apiUrl);
+  if (apiUrl) {
+    options.apiUrl = apiUrl;
   }
 
   const dataset = container.dataset || {};
