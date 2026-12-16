@@ -942,3 +942,61 @@ describe('attsToOptions の立体表示とマスク', () => {
     expect('mask' in toOptions({ ...others, mask: '  ' })).toBe(false);
   });
 });
+
+describe('data-api-url の受け渡し', () => {
+  beforeEach(() => {
+    keyring.reset();
+    keyring.setApiKey('YOUR-API-KEY');
+    keyring.setStage('v1');
+  });
+
+  afterEach(() => {
+    keyring.reset();
+    vi.restoreAllMocks();
+  });
+
+  const toOptions = (dataset: Record<string, string>) => {
+    const container = document.createElement('div');
+    Object.assign(container.dataset, dataset);
+    return attsToOptions(container, parseAtts(container));
+  };
+
+  it('data-api-url が無ければ apiUrl を渡さない (maps-core が stage から既定の URL を作る)', () => {
+    expect('apiUrl' in toOptions({})).toBe(false);
+  });
+
+  it('http(s) の絶対 URL はそのまま渡す', () => {
+    expect(
+      toOptions({ apiUrl: 'http://localhost:8765/fake-api/v1' }).apiUrl,
+    ).toBe('http://localhost:8765/fake-api/v1');
+    expect(toOptions({ apiUrl: 'https://api.example.com/dev/' }).apiUrl).toBe(
+      'https://api.example.com/dev/',
+    );
+  });
+
+  it('前後の空白は取り除き、空白だけなら渡さない', () => {
+    expect(
+      toOptions({ apiUrl: '  https://api.example.com/v1  ' }).apiUrl,
+    ).toBe('https://api.example.com/v1');
+    expect('apiUrl' in toOptions({ apiUrl: '   ' })).toBe(false);
+  });
+
+  it('相対 URL はページの URL を基準に絶対 URL にして渡す (v5 と同じく同じオリジンの API を指せる)', () => {
+    expect(toOptions({ apiUrl: '/fake-api/v1' }).apiUrl).toBe(
+      new URL('/fake-api/v1', document.baseURI).href,
+    );
+  });
+
+  it('http(s) でない URL は console.warn を出して渡さない (地図は既定の API で表示する)', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+    expect('apiUrl' in toOptions({ apiUrl: 'javascript:alert(1)' })).toBe(
+      false,
+    );
+    expect('apiUrl' in toOptions({ apiUrl: 'ftp://example.com/v1' })).toBe(
+      false,
+    );
+    expect(warn).toHaveBeenCalledTimes(2);
+    expect(warn.mock.calls[0][0]).toContain('data-api-url');
+  });
+});
