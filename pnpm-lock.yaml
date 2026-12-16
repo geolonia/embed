@@ -11,9 +11,6 @@ importers:
       '@geolonia/maps-core':
         specifier: ^0.10.3
         version: 0.10.3(maplibre-gl@6.21.0)
-      '@playwright/test':
-        specifier: ^1.61.1
-        version: 1.65.2
       maplibre-gl:
         specifier: 6.21.0
         version: 6.21.0
@@ -27,6 +24,9 @@ importers:
       '@geolonia/normalize-japanese-addresses':
         specifier: ^3.2.0
         version: 3.2.0
+      '@playwright/test':
+        specifier: ^1.61.1
+        version: 1.65.2
       '@types/geojson':
         specifier: ^7946.0.16
         version: 7946.0.16

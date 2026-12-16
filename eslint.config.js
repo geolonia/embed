@@ -87,12 +87,17 @@ module.exports = defineConfig([{
                 "**/.prettierrc.js",
                 "**/jest.config.js",
                 "**/next.config.js",
+                "**/playwright.config.ts",
                 "**/vite.config.js",
                 "**/vite.config.ts",
                 // import-x に替えて初めて報告されるようになった。本家は同じ
                 // ファイルの prettier は報告するのに vitest だけ見落としていた。
                 "**/vitest.config.ts",
                 "**/webpack.config.js",
+                // E2E のスペックは下のブロックでルールごと切っているが、
+                // そこから読む e2e/helper.ts は対象外で、@playwright/test を
+                // import する (geolonia/embed#627)。
+                "e2e/**",
             ],
         }],
 
