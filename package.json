@@ -70,6 +70,6 @@
   },
   "dependencies": {
     "@geolonia/maps-core": "^0.10.3",
-    "maplibre-gl": "6.21.0"
+    "maplibre-gl": "6.22.0"
   }
 }
