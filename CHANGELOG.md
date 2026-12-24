@@ -2,6 +2,15 @@
 
 ## @geolonia/embed
 
+### v6.5.0
+
+`data-address` が塗る都道府県・市区町村の範囲の出典を、範囲のデータから取るようにしました。同梱する `maplibre-gl` を 6.22.0 に上げています。
+
+- **Feature**: `data-address` プラグインは、都道府県・市区町村の範囲を塗るとき、範囲のファイルに `attribution` があれば、それを地図の出典表示に出すようにしました（[#633](https://github.com/geolonia/embed/pull/633)、[#632](https://github.com/geolonia/embed/issues/632)）。範囲の元データが変わると、出典表示も一緒に切り替わります。
+  - ファイルに `attribution` が無いときは、これまでどおり国土数値情報の出典を出します。
+  - 町丁・字の範囲の出典は変わりません。
+- 同梱する `maplibre-gl` を 6.21.0 から 6.22.0 に上げました（[#630](https://github.com/geolonia/embed/pull/630)）。変更点は [MapLibre GL JS 6.22.0 のリリースノート](https://github.com/maplibre/maplibre-gl-js/releases/tag/v6.22.0)にあります。
+
 ### v6.4.0
 
 `data-address` が塗る範囲の色を指定できるようにし、`data-api-url` が地図の API の取得先に効くようにしました。同梱する `@geolonia/maps-core` を 0.10.3、`maplibre-gl` を 6.21.0 に上げ、出典表示のサニタイズを迂回できる問題を修正しています。
