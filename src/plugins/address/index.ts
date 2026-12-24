@@ -8,8 +8,8 @@ import type { GeoloniaMap } from '@geolonia/maps-core';
 import type { EmbedAttributes, EmbedPlugin } from '../../types';
 import { geocode, zoomForLevel, type GeocodeResult } from './geocode';
 import {
-  ADMINS_ATTRIBUTION,
   E_STAT_ATTRIBUTION,
+  adminsAttribution,
   areaBounds,
   areaColor,
   drawArea,
@@ -200,13 +200,14 @@ export const placeByAddress = async (
       return undefined;
     };
     let area;
-    let attribution = ADMINS_ATTRIBUTION;
+    let attribution;
     let bounds;
     let pin = result.center;
     if (result.matchedLevel === 1 && result.prefCode) {
       // 都道府県: 範囲を描き、`view` に合わせる。ファイルが無ければ代表点からの近似に合わせる。
       const pref = await fetchPref(result.prefCode).catch(warn);
       area = pref;
+      attribution = adminsAttribution(pref);
       bounds =
         (pref && viewBounds(pref)) ??
         (await prefBounds(result.prefCode).catch(() => undefined));
@@ -229,7 +230,7 @@ export const placeByAddress = async (
           )
         : undefined;
       area = town ?? city;
-      if (town) attribution = E_STAT_ATTRIBUTION;
+      attribution = town ? E_STAT_ATTRIBUTION : adminsAttribution(city);
       // 位置が町字の代表点（または市区町村の代表点）で、塗った町丁・字の区域の外にあるときは、
       // ピンを区域の内側に立てる。代表点と e-Stat の区域は出典が違い、川沿いなどで食い違う。
       // 住居表示・地番の位置 (level 8) は、区域の外でもそのまま使う。

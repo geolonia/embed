@@ -52,7 +52,7 @@ Object.assign(window, {
   geolonia: { registerPlugin, Marker: FakeMarker, Popup: FakePopup },
 });
 const { placeByAddress, addressPlugin } = await import('./index');
-const { E_STAT_ATTRIBUTION } = await import('./area');
+const { ADMINS_ATTRIBUTION, E_STAT_ATTRIBUTION } = await import('./area');
 // beforeEach の restoreAllMocks で消える前に、読み込み時の呼び出しを控える。
 const registeredAtLoad = registerPlugin.mock.calls.map(([plugin]) => plugin);
 
@@ -735,8 +735,9 @@ describe('範囲の色 (data-address-color)', () => {
     layers.set('geolonia-address-area-line', { 'line-color': '#1e6ec8' });
     const target = makeTarget({});
     addressPlugin(map, target, atts());
-    const removeLayer = (map as unknown as { removeLayer: ReturnType<typeof vi.fn> })
-      .removeLayer;
+    const removeLayer = (
+      map as unknown as { removeLayer: ReturnType<typeof vi.fn> }
+    ).removeLayer;
     // data-address が空なので、最初の呼び出しは範囲を消す。置き直す。
     layers.set('geolonia-address-area-fill', { 'fill-color': '#1e6ec8' });
     layers.set('geolonia-address-area-line', { 'line-color': '#1e6ec8' });
@@ -773,6 +774,105 @@ describe('data-address と data-address-color を同時に書き換えたとき'
     expect(layers.get('geolonia-address-area-line')?.['line-color']).toBe(
       '#E4402F',
     );
+  });
+});
+
+describe('範囲の出典', () => {
+  const FILE_ATTRIBUTION =
+    '<a href="https://example.com/">範囲のファイルの出典</a>';
+  const polygon = {
+    type: 'Polygon',
+    coordinates: [
+      [
+        [139.7, 35.6],
+        [139.9, 35.6],
+        [139.9, 35.8],
+        [139.7, 35.8],
+        [139.7, 35.6],
+      ],
+    ],
+  };
+  const admin = (extra: Record<string, unknown> = {}) => ({
+    type: 'FeatureCollection',
+    ...extra,
+    features: [{ type: 'Feature', properties: {}, geometry: polygon }],
+  });
+  const towns = {
+    type: 'FeatureCollection',
+    features: [
+      {
+        type: 'Feature',
+        properties: {
+          KEY_CODE: '131060230',
+          S_NAME: '上野公園',
+          HCODE: '8101',
+        },
+        geometry: polygon,
+      },
+    ],
+  };
+  /** 住所を `level` まで読めたときに、描いた範囲に付いた出典。 */
+  const drawnAttribution = async (level: number, adminFile: unknown) => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation((url) =>
+      Promise.resolve(
+        new Response(
+          JSON.stringify(
+            String(url).includes('e-stat-boundary-2020') ? towns : adminFile,
+          ),
+        ),
+      ),
+    );
+    // 範囲のファイルはコードごとに 1 回しか取らないので、テストごとに読み直して前の応答を使わない。
+    vi.resetModules();
+    const { placeByAddress: place } = await import('./index');
+    const { map, addSource } = makeMap();
+    const resolve = vi.fn().mockResolvedValue({
+      center: [139.77, 35.71],
+      level,
+      matchedLevel: level,
+      prefCode: '13',
+      adminCode: level >= 2 ? '13106' : undefined,
+    });
+    await place(map, makeTarget({ address: '東京都' }), atts(), resolve);
+    await vi.waitFor(() => expect(addSource).toHaveBeenCalled());
+    return (addSource.mock.calls[0][1] as { attribution?: string }).attribution;
+  };
+
+  it.each([
+    ['都道府県', 1],
+    ['市区町村', 2],
+  ])(
+    '%s: ファイルに attribution があれば、それを出典にする',
+    async (_, level) => {
+      expect(
+        await drawnAttribution(level, admin({ attribution: FILE_ATTRIBUTION })),
+      ).toBe(FILE_ATTRIBUTION);
+    },
+  );
+
+  it.each([
+    ['都道府県', 1],
+    ['市区町村', 2],
+  ])(
+    '%s: ファイルに attribution が無ければ、既定の出典にする',
+    async (_, level) => {
+      expect(await drawnAttribution(level, admin())).toBe(ADMINS_ATTRIBUTION);
+    },
+  );
+
+  it.each([[''], ['  '], [null], [123]])(
+    'attribution が %j なら、既定の出典にする',
+    async (attribution) => {
+      expect(await drawnAttribution(2, admin({ attribution }))).toBe(
+        ADMINS_ATTRIBUTION,
+      );
+    },
+  );
+
+  it('町丁・字の区域を塗るときは、市区町村のファイルの attribution を使わない', async () => {
+    expect(
+      await drawnAttribution(3, admin({ attribution: FILE_ATTRIBUTION })),
+    ).toBe(E_STAT_ATTRIBUTION);
   });
 });
 
