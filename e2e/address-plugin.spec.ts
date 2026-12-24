@@ -150,6 +150,30 @@ test.describe('data-address プラグイン', () => {
     await settled('2', '国土数値情報');
   });
 
+  test('市区町村の範囲のファイルに attribution があれば、それを出典に出す', async ({ page }) => {
+    await mockAreas(page);
+    // 後から足した route が先に使われる
+    await page.route(/cdn\.geolonia\.com\/japanese-admins\/13\/13106\.json/, (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          ...JSON.parse(fixture('admins-13106.json')),
+          attribution: '<a href="https://example.com/">範囲のファイルの出典</a>を加工して作成',
+        }),
+      }),
+    );
+    await page.goto(`${TEST_URL}/address.html`);
+    await status(page, 'map-address');
+    await page.evaluate(() => {
+      (document.querySelector('#map-address') as HTMLElement).dataset.address = '東京都台東区';
+    });
+    const attrib = page.locator('#map-address .maplibregl-ctrl-attrib');
+    await expect(attrib).toContainText('範囲のファイルの出典を加工して作成');
+    await expect(attrib).not.toContainText('国土数値情報');
+    await expect(attrib.locator('a[href="https://example.com/"]')).toHaveCount(1);
+  });
+
   test('範囲のファイルを取れなくても、住所の位置へ動き、町字の細かさのズームでマーカーが立つ', async ({ page }) => {
     await failAreas(page);
     await page.goto(`${TEST_URL}/address.html`);

@@ -66,10 +66,11 @@ const fetchArea = <T>(path: string): Promise<T> => {
   return p;
 };
 
+/** 都道府県・市区町村の範囲。`attribution` は地図に出す出典の HTML で、無いファイルもある。 */
+export type AdminArea = FeatureCollection<Polygon> & { attribution?: unknown };
+
 /** 市区町村の範囲を取得する。 */
-export const fetchAdmin = (
-  adminCode: string,
-): Promise<FeatureCollection<Polygon>> =>
+export const fetchAdmin = (adminCode: string): Promise<AdminArea> =>
   fetchArea(`${adminCode.slice(0, 2)}/${adminCode}.json`);
 
 /** 町丁・字の区域（geolonia/e-stat-boundary-2020）。 */
@@ -271,7 +272,7 @@ export const townFor = (
 };
 
 /** 都道府県の範囲。`view` は地図を合わせる範囲（離れた島を除く）で、[西, 南, 東, 北]。 */
-export type PrefArea = FeatureCollection<Polygon> & {
+export type PrefArea = AdminArea & {
   view?: [number, number, number, number];
 };
 
@@ -349,13 +350,24 @@ export const areaBounds = (
     fc.features.flatMap((f) => f.geometry.coordinates[0] as [number, number][]),
   );
 
-/** 都道府県と市区町村の範囲（geolonia/japanese-admins）の出典。 */
+/** 都道府県と市区町村の範囲（geolonia/japanese-admins）の、ファイルに出典が無いときの出典。 */
 export const ADMINS_ATTRIBUTION =
   '<a href="https://nlftp.mlit.go.jp/ksj/gml/datalist/KsjTmplt-N03-2026.html" target="_blank" rel="noopener">「国土数値情報（行政区域データ）」（国土交通省）</a>を加工して作成';
 
 /** 町丁・字の区域（geolonia/e-stat-boundary-2020）の出典。 */
 export const E_STAT_ATTRIBUTION =
   '<a href="https://www.e-stat.go.jp/" target="_blank" rel="noopener">「令和2年国勢調査 小地域（町丁・字等別）境界データ」（政府統計の総合窓口(e-Stat)）</a>を加工して作成';
+
+/**
+ * 都道府県・市区町村の範囲の出典。ファイルの先頭の `attribution` を使い、無ければ
+ * {@link ADMINS_ATTRIBUTION} にする。元データが変わっても、出典がデータと一緒に切り替わる。
+ */
+export const adminsAttribution = (area: AdminArea | undefined): string => {
+  const attribution = area?.attribution;
+  return typeof attribution === 'string' && attribution.trim() !== ''
+    ? attribution
+    : ADMINS_ATTRIBUTION;
+};
 
 const removeArea = (map: GeoloniaMap): void => {
   for (const id of [LINE_ID, FILL_ID]) {
